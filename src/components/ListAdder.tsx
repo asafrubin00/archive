@@ -1,3 +1,4 @@
+import { songsOnly } from './ListBits';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Cover } from './ui';
 import { adapter } from '../lib/db';
@@ -20,7 +21,8 @@ const TYPE_ORDER = ['Album', 'Collaboration', 'Mixtape', 'EP', 'Deluxe', 'Compil
 export default function ListAdder({ list, items }: { list: List; items: ListItem[] }) {
   const st = useStore(); const { data, ix } = st;
   const live = useRef(st); live.current = st;
-  const mode: 'list' | 'artists' | 'playlist' = list.kind === 'artists' ? 'artists' : list.kind === 'playlist' ? 'playlist' : 'list';
+  // A list of only songs keeps to songs: adding an album adds its tracklist
+  const mode: 'list' | 'artists' | 'playlist' = list.kind === 'artists' ? 'artists' : list.kind === 'playlist' || songsOnly(list, ix) ? 'playlist' : 'list';
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [drill, setDrill] = useState<string | null>(null); // an artist whose releases are shown

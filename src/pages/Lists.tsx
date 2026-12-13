@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import { DndContext, KeyboardSensor, PointerSensor, pointerWithin, TouchSensor, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { SortSelect, usePref, flip } from '../components/controls';
-import { Cover, fmtDate, QuickRate } from '../components/ui';
+import { Cover, fmtDate, MoreMenu, QuickRate } from '../components/ui';
 import PlaylistView from './Playlist';
 import BulkBar from '../components/BulkBar';
 import ListAdder, { useDuplicates } from '../components/ListAdder';
@@ -12,6 +12,7 @@ import { CoverGrid, CoverPicker, FolderSelect, folderOfMap, groupForCovers, List
 import { norm, useStore, type Index } from '../lib/store';
 import type { List, ListItem } from '../lib/types';
 import { now } from '../lib/util';
+import { MergeListInto, songsOnly } from '../components/ListBits';
 
 function itemView(ix: Index, it: ListItem) {
   if (it.entity_type === 'release') { const r = ix.releases.get(it.entity_id!); return r && { to: `/release/${r.id}`, title: r.title, sub: `${r.artist_credit} · ${r.year ?? ''}`, img: r.artwork_url, round: false }; }
@@ -22,7 +23,7 @@ function itemView(ix: Index, it: ListItem) {
 }
 
 type Kind = NonNullable<List['kind']>;
-const KIND_SUB = (l: List, n: number) => l.kind === 'playlist' ? `Playlist · ${n} song${n === 1 ? '' : 's'}` : l.kind === 'artists' ? `Artists · ${n}` : `${n} item${n === 1 ? '' : 's'}`;
+const KIND_SUB = (l: List, n: number) => l.kind === 'artists' ? `Artists · ${n}` : `${n} item${n === 1 ? '' : 's'}`;
 
 /** A folder (or "All" / "Not in a folder") in the left column; lists can be dropped on it. */
 function RailItem({ id, label, count, on, onClick, droppable }: { id: string; label: string; count: number; on: boolean; onClick: () => void; droppable: boolean }) {
@@ -101,10 +102,9 @@ export function Lists() {
       <div className="row" style={{ marginBottom: 20 }}><h1 className="h-page">Lists</h1></div>
       <form className="row" style={{ marginBottom: 24 }} onSubmit={(e) => e.preventDefault()}>
         <input className="input" style={{ width: 300 }} placeholder="Name, e.g. Best of 2026 or Late night drive" value={name} onChange={(e) => setName(e.target.value)} />
-        <button className="btn primary" disabled={!name.trim()} onClick={() => void create('playlist')}>Create playlist</button>
-        <button className="btn" disabled={!name.trim()} onClick={() => void create('list')}>Create list</button>
+        <button className="btn primary" disabled={!name.trim()} onClick={() => void create('list')}>Create list</button>
         <button className="btn" disabled={!name.trim()} onClick={() => void create('artists')}>Create artist list</button>
-        <span className="small muted">{folder ? `Goes into “${folder.name}”.` : 'Playlists are songs you can play in order. Lists can hold anything — albums, artists, songs.'}</span>
+        <span className="small muted">{folder ? `Goes into “${folder.name}”.` : 'A list can hold albums and songs; a list of songs can be played in order. Artist lists hold artists.'}</span>
       </form>
       <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragEnd={onDragEnd}>
         <div className="lists-layout">
@@ -134,7 +134,7 @@ export function Lists() {
             </div>}
             {picking && folder && <CoverPicker list={folder} items={[]} onClose={() => setPicking(false)} />}
             <div className="row" style={{ marginBottom: 16 }}>
-              <div className="seg" role="group" aria-label="Show">{[['all', 'All'], ['list', 'Lists'], ['playlist', 'Playlists'], ['artists', 'Artists']].map(([v, t]) => <button key={v} className={show === v ? 'on' : ''} onClick={() => setShow(v)}>{t}</button>)}</div>
+              <div className="seg" role="group" aria-label="Show">{[['all', 'All'], ['list', 'Lists'], ['artists', 'Artists']].map(([v, t]) => <button key={v} className={show === v ? 'on' : ''} onClick={() => setShow(v)}>{t}</button>)}</div>
               <input className="input" style={{ width: 240 }} placeholder="Search lists — or an artist, album, song in them" value={lq} onChange={(e) => setLq(e.target.value)} aria-label="Search lists" />
               <SortSelect value={sort} onChange={(v) => { setSort(v); setListRev(false); }} rev={listRev} onRev={setListRev} options={[...(folder ? [['order', 'Your order'] as [string, string]] : []), ['updated', 'Recently changed'], ['created', 'Date created'], ['az', 'A–Z'], ['size', 'Size']]} />
               <span className="muted">{lists.length}</span><span className="spacer" />
@@ -147,7 +147,7 @@ export function Lists() {
                 <tbody>{lists.map((l) => (
                   <tr key={l.id}><td><Link to={`/list/${l.id}`} style={{ display: 'block', width: 36 }}><ListCover list={l} /></Link></td>
                     <td><Link to={`/list/${l.id}`} style={{ fontWeight: 600 }}>{l.name}</Link>{hits.get(l.id) ? <div className="small muted">contains {hits.get(l.id)}</div> : null}</td>
-                    <td className="muted">{l.kind === 'playlist' ? 'Playlist' : l.kind === 'artists' ? 'Artist list' : l.ranked ? 'Ranked list' : 'List'}</td>
+                    <td className="muted">{l.kind === 'artists' ? 'Artist list' : l.ranked ? 'Ranked list' : 'List'}</td>
                     <td className="num" style={{ textAlign: 'right' }}>{size(l.id)}</td>
                     <td className="small">{parent.get(l.id) ? <Link to={`/lists?folder=${parent.get(l.id)}`}>{ix.lists.get(parent.get(l.id)!)?.name}</Link> : ''}</td>
                     <td className="num muted small">{l.updated_at ? fmtDate(l.updated_at.slice(0, 10)) : ''}</td>
@@ -194,7 +194,8 @@ export default function ListPage() {
   const isArt = l0?.kind === 'artists';
   const dups = useDuplicates(items);
   if (!l) return <div className="empty">List not found. <Link to="/lists">All lists</Link></div>;
-  if (l.kind === 'playlist') return <PlaylistView list={l} />;
+  // A list of only songs shows as songs you can play in order
+  if (l.kind === 'playlist' || songsOnly(l0!, ix)) return <PlaylistView list={l} />;
   if (l.kind === 'folder') return <Navigate to={`/lists?folder=${l.id}`} replace />;
 
   const fn = norm(filter);
@@ -209,7 +210,7 @@ export default function ListPage() {
   const shownItems = sorted.filter((it) => !fn || norm(`${itemView(ix, it)?.title} ${itemView(ix, it)?.sub} ${it.note ?? ''}`).includes(fn));
   const canMove = itemSort === 'order' && !fn && !itemRev;
 
-  // Select albums and songs to copy into another list or playlist, edit, or take off this one (not on artist lists)
+  // Select albums and songs to copy into another list, edit, or take off this one (not on artist lists)
   const pickItems = isArt ? [] : shownItems.filter((it) => (it.entity_type === 'release' || it.entity_type === 'track') && it.entity_id).map((it) => ({ type: it.entity_type as 'release' | 'track', id: it.entity_id! }));
   const removeHere = { label: 'Remove from this list', run: (sel: { type: string; id: string }[]) => {
     const want = new Set(sel.map((x) => `${x.type}:${x.id}`));
@@ -240,7 +241,7 @@ export default function ListPage() {
         <span className="spacer" />
         {dups.count > 0 && <button className="btn" onClick={() => void dups.run()} title="Keeps the first copy of each (and its note)">Remove {dups.count} duplicate{dups.count === 1 ? '' : 's'}</button>}
         {!isArt && <SelectButton />}
-        <button className="btn danger" onClick={async () => { if (confirm(`Delete the list “${l.name}”? Nothing in your library is deleted.`)) { await deleteList(l); nav('/lists'); } }}>Delete list</button>
+        <MoreMenu><MergeListInto list={l} /><button className="btn danger" onClick={async () => { if (confirm(`Delete the list “${l.name}”? Nothing in your library is deleted.`)) { await deleteList(l); nav('/lists'); } }}>Delete list</button></MoreMenu>
       </div>
       <ListAdder list={l} items={items} />
       {!items.length ? <div className="empty">This list is empty. Search above, or use “Add to list” on any page.</div> : view === 'covers' ? (

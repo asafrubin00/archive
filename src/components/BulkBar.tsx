@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import TypeSelect from './TypeSelect';
 import PeopleInput from './PeopleInput';
 import { useSelection, type Item } from './Select';
+import { songsOnly } from './ListBits';
 import { parseWhen, useEdits } from '../lib/edits';
 import { linkQueue } from '../lib/queue';
 import { adapter } from '../lib/db';
 import { norm, releaseLabels, trackArtists, useStore } from '../lib/store';
 import type { List, Release, Track } from '../lib/types';
 import { now, uid } from '../lib/util';
+import { mergeReleases, mergeTracks } from '../lib/merge';
 
 type Action = '' | 'type' | 'artist' | 'when' | 'label' | 'fav' | 'unfav' | 'links' | 'tracks' | 'delete'
-  | 'feat-add' | 'feat-remove' | 'prod-add' | 'prod-remove' | 'track-artist';
+  | 'feat-add' | 'feat-remove' | 'prod-add' | 'prod-remove' | 'track-artist' | 'merge';
 const RELEASE_ACTIONS: [Action, string][] = [
   ['type', 'Set type'], ['artist', 'Set artist'], ['when', 'Set year or date'], ['label', 'Add a label'],
   ['links', 'Find links & artwork'], ['tracks', 'Get tracklists'], ['delete', 'Delete'],
@@ -41,7 +43,9 @@ export default function BulkBar() {
   const trackIds = items.filter((x) => x.type === 'track').map((x) => x.id);
   const n = items.length;
   const what = relIds.length && trackIds.length ? `${plural(relIds.length, 'release')} and ${plural(trackIds.length, 'song')}` : relIds.length ? plural(relIds.length, 'release') : plural(trackIds.length, 'song');
-  const actions = [...(relIds.length && !trackIds.length ? RELEASE_ACTIONS : []), ...(trackIds.length && !relIds.length ? TRACK_ACTIONS : []), ...SHARED];
+  const canMerge = (relIds.length >= 2 && !trackIds.length) || (trackIds.length >= 2 && !relIds.length);
+  const actions = [...(canMerge ? [['merge', relIds.length ? 'Merge into one album' : 'Merge into one song'] as [Action, string]] : []), ...(relIds.length && !trackIds.length ? RELEASE_ACTIONS : []), ...(trackIds.length && !relIds.length ? TRACK_ACTIONS : []), ...SHARED];
+  const label = (it: Item) => { if (it.type === 'release') { const r = st.ix.releases.get(it.id); return r ? `${r.title} — ${r.artist_credit ?? ''}${r.year ? ` (${r.year})` : ''}` : it.id; } const t = st.ix.tracks.get(it.id); const r = t?.release_id ? st.ix.releases.get(t.release_id) : undefined; return t ? `${t.title}${r ? ` — ${r.title}` : ''}` : it.id; };
   const needsValue = ['type', 'artist', 'when', 'label'].includes(action);
   const needsNames = ['feat-add', 'feat-remove', 'prod-add', 'prod-remove', 'track-artist'].includes(action);
   const rels = () => relIds.map((id) => st.ix.releases.get(id)).filter(Boolean) as Release[];
@@ -109,6 +113,16 @@ export default function BulkBar() {
         }
         case 'links': linkQueue.add('release', relIds); st.say(`Finding links & artwork for ${what} in the background`); break;
         case 'tracks': linkQueue.add('tracks', relIds); st.say(`Getting tracklists for ${what} in the background`); break;
+        case 'merge': {
+          const keepId = value || items[0].id;
+          const others = items.filter((x) => x.id !== keepId);
+          if (!confirm(`Merge ${others.length} into “${label({ type: items[0].type, id: keepId })}”? Songs, credits, ratings, reviews and list entries all move to it, and the others are removed. This can't be undone.`)) return;
+          const get = () => live.current;
+          if (relIds.length) await mergeReleases(get, others.map((x) => st.ix.releases.get(x.id)!).filter(Boolean), st.ix.releases.get(keepId)!);
+          else await mergeTracks(get, others.map((x) => st.ix.tracks.get(x.id)!).filter(Boolean), st.ix.tracks.get(keepId)!);
+          s!.clear(); st.say(`Merged ${others.length + 1} into one`);
+          break;
+        }
         case 'delete': {
           if (!confirm(`Delete ${what} from your library? Their songs, ratings, reviews and list entries go too. This can't be undone.`)) return;
           for (const id of relIds) await st.deleteRelease(id);
@@ -135,11 +149,13 @@ export default function BulkBar() {
       <select className="select" aria-label="More actions" value={action} onChange={(e) => { setAction(e.target.value as Action); reset(); }}>
         <option value="">More…</option>{actions.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
       </select>
+      {action === 'merge' && <select className="select" aria-label="Which one to keep" value={value || items[0]?.id} onChange={(e) => setValue(e.target.value)} style={{ maxWidth: 360 }}>
+        {items.map((it) => <option key={it.id} value={it.id}>Keep: {label(it)}</option>)}</select>}
       {action === 'type' && <TypeSelect value={value || ''} onChange={setValue} />}
       {(action === 'artist' || action === 'label') && <input className="input" autoFocus placeholder={action === 'artist' ? 'Artist, e.g. Rich Gang, Young Thug & Rich Homie Quan' : 'Label name'} value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void apply(); }} style={{ minWidth: 260 }} />}
       {action === 'when' && <input className="input" autoFocus placeholder="2017, 2017-11-27 or 27 Nov 2017" value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void apply(); }} />}
       {needsNames && <div className="bulk-names"><PeopleInput value={names} onChange={setNames} placeholder={action === 'track-artist' ? 'Artist(s)' : action.endsWith('remove') ? 'Who to remove' : 'Who to add'} /></div>}
-      {action && <button type="button" className={`btn sm ${action === 'delete' ? 'danger' : ''}`} disabled={!n || busy || (needsValue && !value.trim() && action !== 'when') || (needsNames && !names.length)} onClick={() => void apply()}>{busy ? 'Working…' : action === 'delete' ? `Delete ${n}` : 'Apply'}</button>}
+      {action && <button type="button" className={`btn sm ${action === 'delete' ? 'danger' : ''}`} disabled={!n || busy || (action === 'merge' && !canMerge) || (needsValue && !value.trim() && action !== 'when') || (needsNames && !names.length)} onClick={() => void apply()}>{busy ? 'Working…' : action === 'delete' ? `Delete ${n}` : action === 'merge' ? 'Merge' : 'Apply'}</button>}
       <button type="button" className="btn sm ghost" onClick={() => s.setSelecting(false)} title="Stop selecting (Esc)">Done</button>
     </div>
   </>);
@@ -160,7 +176,6 @@ function ListPicker({ items, onDone }: { items: Item[]; onDone: () => void }) {
     document.addEventListener('mousedown', close); document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
   }, [onDone]);
-  const hasTracks = items.some((x) => x.type === 'track');
   const lists = st.data.lists.filter((l) => l.kind === 'list' || l.kind === 'playlist')
     .filter((l) => !q || norm(l.name).includes(norm(q)))
     .sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
@@ -168,8 +183,8 @@ function ListPicker({ items, onDone }: { items: Item[]; onDone: () => void }) {
   async function addTo(list: List) {
     onDone();
     let entries: Item[] = items;
-    if (list.kind === 'playlist') {
-      // A playlist holds songs: an album brings its tracklist
+    if (list.kind === 'playlist' || songsOnly(list, st.ix)) {
+      // A list of only songs stays that way: an album brings its tracklist
       const relIds = items.filter((x) => x.type === 'release').map((x) => x.id);
       const loaded = relIds.length ? await adapter.tracksForReleases(relIds) : [];
       const byRel = new Map<string, Track[]>(); for (const t of loaded) if (t.release_id) (byRel.get(t.release_id) ?? byRel.set(t.release_id, []).get(t.release_id)!).push(t);
@@ -189,7 +204,7 @@ function ListPicker({ items, onDone }: { items: Item[]; onDone: () => void }) {
   }
   async function create() {
     const name = q.trim(); if (!name) return;
-    const kind = hasTracks && items.every((x) => x.type === 'track') ? 'playlist' : 'list';
+    const kind = 'list' as const;
     const id = await st.createList(name, kind);
     await addTo({ id, name, kind, ranked: false, created_at: now(), updated_at: now() } as List);
   }
@@ -198,8 +213,8 @@ function ListPicker({ items, onDone }: { items: Item[]; onDone: () => void }) {
       <input className="input" autoFocus placeholder="Find a list, or name a new one" value={q} onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (lists.length === 1) void addTo(lists[0]); else void create(); } }} />
       <div className="list-picker-items">
-        {q.trim() && !lists.some((l) => norm(l.name) === norm(q)) && <button type="button" className="dd-item btn ghost" onClick={() => void create()}>+ New {items.every((x) => x.type === 'track') ? 'playlist' : 'list'} “{q.trim()}”</button>}
-        {lists.map((l) => <button key={l.id} type="button" className="dd-item btn ghost" onClick={() => void addTo(l)}>{l.name}<span className="muted small">{l.kind === 'playlist' ? 'playlist' : 'list'}</span></button>)}
+        {q.trim() && !lists.some((l) => norm(l.name) === norm(q)) && <button type="button" className="dd-item btn ghost" onClick={() => void create()}>+ New list “{q.trim()}”</button>}
+        {lists.map((l) => <button key={l.id} type="button" className="dd-item btn ghost" onClick={() => void addTo(l)}>{l.name}<span className="muted small">{songsOnly(l, st.ix) ? 'songs' : 'list'}</span></button>)}
         {!lists.length && !q && <div className="small muted" style={{ padding: 8 }}>No lists yet — type a name to make one.</div>}
       </div>
     </div>

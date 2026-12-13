@@ -1,8 +1,9 @@
+import { hasOwnTile } from '../lib/editions';
 import { fetchMembers, groupMembers, groupsOf, linkMembers, years } from '../lib/members';
 import PeopleInput from '../components/PeopleInput';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AddToList, OldNotes, PageKicker, Cover, fmtDate, LinkBar, LinksEditor, Modal, ReleaseTile } from '../components/ui';
+import { AddToList, OldNotes, PageKicker, Cover, fmtDate, LinkIcons, LinksEditor, Modal, MoreMenu, ReleaseTile } from '../components/ui';
 import { autoLinkArtist } from '../lib/enrich';
 import { parseArtistCredit } from '../lib/importSheet';
 import { appleArtistAlbums, appleSearchArtists, mbArtistGroups, mbSearchArtists, type AppleAlbum, type MBGroup } from '../lib/sources';
@@ -64,7 +65,7 @@ export default function ArtistPage() {
   const { discog, produced, appearances } = useMemo(() => {
     const discog: Release[] = []; const produced = new Map<string, { r: Release; tracks: Track[]; exec: boolean }>(); const appearances = new Map<string, { r?: Release; tracks: Track[] }>();
     const mine = new Set<string>();
-    for (const c of credits) if (c.role === 'primary' && c.release_id) { const r = ix.releases.get(c.release_id); if (r && !mine.has(r.id)) { mine.add(r.id); discog.push(r); } }
+    for (const c of credits) if (c.role === 'primary' && c.release_id) { const r = ix.releases.get(c.release_id); if (r && !mine.has(r.id) && hasOwnTile(ix, r)) { mine.add(r.id); discog.push(r); } }
     for (const c of credits) {
       if (c.role === 'exec_producer' && c.release_id) { const r = ix.releases.get(c.release_id); if (r) produced.set(r.id, { r, tracks: produced.get(r.id)?.tracks ?? [], exec: true }); }
       if (c.track_id) {
@@ -130,8 +131,8 @@ export default function ArtistPage() {
   return (
     <SelectionProvider all={pickAll}>
     <div>
-      <div className="hero">
-        <Cover src={a.image_url} title={a.name} eager />
+      <div className="hero person">
+        <Cover src={a.image_url} title={a.name} eager round />
         <div>
           <PageKicker type="artist" id={a.id} label={<>{a.is_producer ? 'Artist and producer' : 'Artist'}{a.aliases.length ? ` · also ${a.aliases.join(', ')}` : ''}</>} onEdit={() => setEditing(true)} />
           <h1 className="hero-name">{a.name}</h1>
@@ -150,19 +151,20 @@ export default function ArtistPage() {
             {ix.lastByArtist.get(a.id) && <span>Latest release {fmtDate(ix.lastByArtist.get(a.id))}</span>}
             {avg !== null && <span className="num">Your average {avg.toFixed(1)} ★ across {rated.length}</span>}
           </div>
-          {labelsHere.length > 0 && <div className="row" style={{ marginTop: 12, gap: 6 }}>
+          <LinkIcons links={a.links} onEdit={() => setEditLinks(true)} />
+          {labelsHere.length > 0 && <div className="row" style={{ marginTop: 8, gap: 5 }}>
             {labelsHere.slice(0, 8).map(({ label, manual, n }) => <Link key={label.id} className="chip" to={`/label/${label.id}`} title={manual ? 'Set by you' : `${n} release${n === 1 ? '' : 's'}`}>{label.name}</Link>)}
           </div>}
         </div>
       </div>
-      <div style={{ margin: '22px 0' }}><LinkBar links={a.links} kind="artist" name={a.name} onEdit={() => setEditLinks(true)} /></div>
       <div className="row">
-        <button className="btn primary" disabled={!!busy} onClick={quickLink}>Find links &amp; photo</button>
         <button className="btn" onClick={() => setAddingRel(true)}>Add a release</button>
         <SelectButton />
+        <AddToList type="artist" id={a.id} />
+        <MoreMenu>
+        <button className="btn" disabled={!!busy} onClick={quickLink}>Find links &amp; photo</button>
         <button className="btn" onClick={() => setDisco(true)}>Import discography</button>
         <button className="btn" disabled={!discog.some((r) => !r.links.apple)} onClick={() => { linkQueue.add('release', discog.filter((r) => !r.links.apple || !r.artwork_url).map((r) => r.id)); say('Linking releases in the background'); }}>Link all releases</button>
-        <AddToList type="artist" id={a.id} />
         <button className="btn" onClick={() => setMerging(true)}>Merge…</button>
         <button className="btn" disabled={!!busy} title="Looks up band members on MusicBrainz" onClick={async () => {
           if (a.ext.members_manual && !confirm('You’ve edited the members by hand. Replace them with what MusicBrainz has?')) return;
@@ -181,10 +183,11 @@ export default function ArtistPage() {
         <select className="select" value={(a.ext.show_in_artists as string) ?? ''} onChange={(e) => void save({ ext: { ...a.ext, show_in_artists: e.target.value || undefined } })} aria-label="Show in Artists" title="Whether this person appears on the Artists page">
           <option value="">Artists page: auto ({shownInArtists(ix, { ...a, ext: { ...a.ext, show_in_artists: undefined } }) ? 'shown' : 'hidden'})</option><option value="always">Artists page: always</option><option value="never">Artists page: never</option></select>
         <button className="btn" disabled={featBusy} title="Looks for “feat. / ft. / with …” this artist in every song title" onClick={async () => { setFeatBusy(true); try { const n = await st.findFeaturesFor(a); st.say(n ? `Found ${n} new feature${n > 1 ? 's' : ''}` : 'No new features found'); } catch (e) { st.say((e as Error).message); } finally { setFeatBusy(false); } }}>{featBusy ? 'Searching…' : 'Find features'}</button>
+        </MoreMenu>
         {busy && <span className="small muted">{busy}</span>}
       </div>
 
-      <div style={{ marginTop: 28 }}>
+      <div style={{ marginTop: 18 }}>
         <div>
           <OldNotes type="artist" id={a.id} />
           {a.bio && <p style={{ marginTop: 0 }}>{bioOpen || a.bio.length < 420 ? a.bio : `${a.bio.slice(0, 420)}… `}{a.bio.length >= 420 && <button className="btn sm ghost" onClick={() => setBioOpen(!bioOpen)}>{bioOpen ? 'Less' : 'More'}</button>}</p>}

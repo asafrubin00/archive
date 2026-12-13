@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { MultiSelect, SortSelect, usePref, flip } from '../components/controls';
 import BulkBar from '../components/BulkBar';
 import { PickTile, SelectButton, SelectionProvider } from '../components/Select';
-import { AddToList, OldNotes, PageKicker, Cover, fmtDate, LinkBar, LinksEditor, Modal, ReleaseTile } from '../components/ui';
+import { AddToList, OldNotes, PageKicker, Cover, fmtDate, LinkIcons, LinksEditor, Modal, MoreMenu, ReleaseTile } from '../components/ui';
 import { linkQueue } from '../lib/queue';
 import { norm, useStore, type Index } from '../lib/store';
 import type { Label, Release } from '../lib/types';
@@ -111,7 +111,7 @@ export default function LabelPage() {
   return (
     <SelectionProvider all={pickItems}>
     <div>
-      <div className="hero" style={{ gridTemplateColumns: 'minmax(160px, 240px) 1fr' }}>
+      <div className="hero person">
         <Cover src={l.image_url} title={l.name} eager />
         <div>
           <PageKicker type="label" id={l.id} label={<>Label{l.aliases.length ? ` · also ${l.aliases.join(', ')}` : ''}</>} onEdit={() => setEditing(true)} />
@@ -120,10 +120,10 @@ export default function LabelPage() {
             {years.length > 0 && <span className="num">{Math.min(...years)}–{Math.max(...years)}</span>}
             {ix.lastByLabel.get(l.id) && <span>Latest release {fmtDate(ix.lastByLabel.get(l.id))}</span>}
           </div>
+          <LinkIcons links={l.links} onEdit={() => setEditLinks(true)} />
         </div>
       </div>
-      <div style={{ margin: '22px 0' }}><LinkBar links={l.links} kind="label" name={l.name} onEdit={() => setEditLinks(true)} /></div>
-      <div className="row"><AddToList type="label" id={l.id} /><button className="btn" onClick={() => setMerging(true)}>Merge…</button><SelectButton /></div>
+      <div className="row"><SelectButton /><AddToList type="label" id={l.id} /><MoreMenu><button className="btn" onClick={() => setMerging(true)}>Merge…</button></MoreMenu></div>
 
       <div style={{ marginTop: 28 }}>
         <div>

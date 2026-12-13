@@ -80,6 +80,38 @@ export function AnnotationPanel({ type, id, extra }: { type: EntityType; id: str
 }
 
 /** Pinned links are solid; links we haven't pinned yet fall back to a search on that site (dashed). */
+/** Small round icons for the links you've saved (artist and label pages). Missing ones aren't shown; Edit links adds them. */
+export function LinkIcons({ links, onEdit }: { links: Links; onEdit?: () => void }) {
+  const shown = LINK_META.filter((m) => links[m.key]);
+  const host = (u: string) => { try { return new URL(u).hostname; } catch { return ''; } };
+  return (
+    <div className="link-icons">
+      {shown.map((m) => <a key={m.key} className="link-ico" href={links[m.key]} target="_blank" rel="noreferrer" title={m.label} aria-label={m.label}>
+        <img src={`https://icons.duckduckgo.com/ip3/${host(links[m.key]!)}.ico`} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { (e.currentTarget as HTMLImageElement).replaceWith(document.createTextNode(m.label.slice(0, 2))); }} /></a>)}
+      {onEdit && <button className="link-ico" onClick={onEdit} title="Edit links" aria-label="Edit links">✎</button>}
+    </div>
+  );
+}
+
+/** A ⋯ button that opens a short menu of less-used actions. Closes when you click anywhere else. */
+export function MoreMenu({ children, label = '⋯' }: { children: ReactNode; label?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <div className="more-menu" ref={ref}>
+      <button className="btn" aria-label="More actions" aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
+      {open && <div className="more-pop" onClick={(e) => { if ((e.target as HTMLElement).closest('button')) setOpen(false); }}>{children}</div>}
+    </div>
+  );
+}
+
 export function LinkBar({ links, kind, name, artist, onEdit, extra }: { links: Links; kind: 'artist' | 'release' | 'track' | 'label'; name: string; artist?: string; onEdit?: () => void; extra?: ReactNode }) {
   const fallback = searchLinks(kind, name, artist);
   const shown = LINK_META.filter((m) => links[m.key] || fallback[m.key]);

@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { hasOwnTile, linkEditions } from '../lib/editions';
+import ExportDialog from '../components/ExportDialog';
 import BulkBar from '../components/BulkBar';
 import { PickAllCell, PickRow, PickTile, SelectButton, SelectionProvider } from '../components/Select';
 import { fmtScore } from '../components/Critics';
@@ -9,7 +11,7 @@ const ScoreCell = ({ s, bnm }: { s?: CriticScore; bnm?: boolean }) => (s?.score 
   : <>{s.url ? <a href={s.url} target="_blank" rel="noreferrer">{fmtScore(s.score)}</a> : fmtScore(s.score)}{bnm && <span className="bnm" style={{ marginLeft: 5 }}>BNM</span>}</>);
 import { Link, useSearchParams } from 'react-router-dom';
 import { MultiSelect, RatingSelect, ratingMatches, SortSelect } from '../components/controls';
-import { Cover, Credits, fmtDate, QuickRate, ReleaseTile } from '../components/ui';
+import { Cover, Credits, fmtDate, MoreMenu, QuickRate, ReleaseTile } from '../components/ui';
 import EditCell from '../components/EditCell';
 import { ImagePicker } from '../components/ListBits';
 import { useEdits } from '../lib/edits';
@@ -21,7 +23,9 @@ import { usePageState } from '../lib/nav';
 const PAGE = 120;
 
 export default function Library() {
-  const { data, ix } = useStore();
+  const st0 = useStore(); const { data, ix } = st0;
+  const live = useRef(st0); live.current = st0;
+  const [exporting, setExporting] = useState(false);
   const [sp, setSp] = useSearchParams();
   const [shown, setShown] = usePageState('shown', PAGE);
   const [adding, setAdding] = useState(false);
@@ -67,6 +71,7 @@ export default function Library() {
     const pk = (id: string) => criticScore(ix.scoresByRelease.get(id), 'p4k')?.score ?? null;
     const fz = (id: string) => criticScore(ix.scoresByRelease.get(id), 'drop')?.score ?? null;
     const out = data.releases.filter((r) => {
+      if (!hasOwnTile(ix, r)) return false; // editions folded into their original album
       if (q && !norm(`${r.title} ${r.artist_credit ?? ''} ${r.label ?? ''}`).includes(q)) return false;
       if (types.length && !types.includes(r.type)) return false;
       const y = r.year ?? 0;
@@ -86,6 +91,7 @@ export default function Library() {
       if (prod && !producersByRelease.get(r.id)?.has(prod)) return false;
       if (linked === 'no' && (r.links.apple || r.artwork_url)) return false;
       if (linked === 'yes' && !r.links.apple) return false;
+      if (linked === 'nocover' && r.artwork_url) return false;
       if (when === 'upcoming' && !isUpcoming(r)) return false;
       if (when === 'released' && isUpcoming(r)) return false;
       return true;
@@ -119,6 +125,7 @@ export default function Library() {
       <div className="row" style={{ marginBottom: 20 }}>
         <h1 className="h-page">Library</h1><span className="spacer" />
         <button className="btn" onClick={() => setAdding(true)}>Add a release by hand</button>
+        <MoreMenu><button className="btn" onClick={() => setExporting(true)}>Export to Excel…</button><button className="btn" onClick={async () => { const res = await linkEditions(() => live.current); live.current.say(res.linked ? `Linked ${res.linked} edition${res.linked === 1 ? '' : 's'} to their originals (${res.folded} folded in)${res.unmatched ? `; ${res.unmatched} had no original in your library` : ''}` : 'No new editions to link'); }}>Link deluxe editions to their originals</button></MoreMenu>
       </div>
       <div>
         <section>
@@ -151,7 +158,7 @@ export default function Library() {
             {labels.length > 0 && <label><span className="label">Label</span><select className="select" style={{ width: '100%' }} value={get('label')} onChange={(e) => set('label', e.target.value)}>
               <option value="">Any</option>{labels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>}
             <label><span className="label">Links</span><select className="select" style={{ width: '100%' }} value={get('linked')} onChange={(e) => set('linked', e.target.value)}>
-              <option value="">Any</option><option value="yes">Linked to Apple Music</option><option value="no">Not linked yet</option></select></label>
+              <option value="">Any</option><option value="yes">Linked to Apple Music</option><option value="no">Not linked yet</option><option value="nocover">No cover</option></select></label>
             <div className="fb-checks"><label className="row"><input type="checkbox" checked={get('fav') === '1'} onChange={(e) => set('fav', e.target.checked ? '1' : null)} /> Favourites only</label>
             <label className="row"><input type="checkbox" checked={get('reviewed') === '1'} onChange={(e) => set('reviewed', e.target.checked ? '1' : null)} /> Has a review or notes</label></div>
             {active > 0 && <button className="btn" onClick={() => setSp(new URLSearchParams(Object.fromEntries([...sp].filter(([k]) => k === 'view' || k === 'sort' || k === 'when'))), { replace: true })}>Clear filters</button>}
@@ -177,6 +184,7 @@ export default function Library() {
       </div>
       <BulkBar />
       {adding && <ReleaseForm onClose={() => setAdding(false)} />}
+      {exporting && <ExportDialog onClose={() => setExporting(false)} />}
       {coverFor && <ImagePicker title={`Cover for ${coverFor.title}`} onClose={() => setCoverFor(null)} resetLabel={coverFor.artwork_url ? 'Remove cover' : undefined}
         onSet={async (u) => { await E.setReleaseCover(coverFor, u); say(u ? 'Cover updated' : 'Cover removed'); }} />}
     </div>

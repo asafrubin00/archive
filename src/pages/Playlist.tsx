@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { SortSelect, usePref, flip } from '../components/controls';
-import { CoverGrid, CoverPicker, FolderSelect, groupForCovers, ListCover, orderItems, Sortable, SortableItem, useDeleteList, useRemoveFromList, useSaveOrder } from '../components/ListBits';
-import { Cover, fmtMs, QuickRate } from '../components/ui';
+import { MergeListInto, CoverGrid, CoverPicker, FolderSelect, groupForCovers, ListCover, orderItems, Sortable, SortableItem, useDeleteList, useRemoveFromList, useSaveOrder } from '../components/ListBits';
+import { Cover, fmtMs, MoreMenu, QuickRate } from '../components/ui';
 import BulkBar from '../components/BulkBar';
 import ListAdder, { useDuplicates } from '../components/ListAdder';
 import { PickAllCell, PickRow, SelectButton, SelectionProvider } from '../components/Select';
@@ -58,9 +58,9 @@ export default function PlaylistView({ list: l }: { list: List }) {
   }
   function exportTxt() { download(`${l.name}.txt`, rows.filter((x) => x.t).map((x) => `${artistOf(x)} - ${x.t!.title}`).join('\n'), 'text/plain'); }
 
-  // Select songs to copy into another list or playlist, edit, or take off this one
+  // Select songs to copy into another list, edit, or take off this one
   const pickItems = shown.filter((x) => x.t).map((x) => ({ type: 'track' as const, id: x.t!.id }));
-  const removeHere = { label: 'Remove from this playlist', run: (sel: { id: string }[]) => {
+  const removeHere = { label: 'Remove from this list', run: (sel: { id: string }[]) => {
     const want = new Set(sel.map((x) => x.id));
     return removeItems(items.filter((it) => it.entity_id && want.has(it.entity_id)).map((it) => it.id), l.name, true);
   } };
@@ -70,7 +70,7 @@ export default function PlaylistView({ list: l }: { list: List }) {
       <div className="hero" style={{ gridTemplateColumns: 'minmax(140px, 220px) 1fr', alignItems: 'end' }}>
         <ListCover list={l} items={items} onClick={() => setPicking(true)} />
         <div>
-          <div className="muted" style={{ marginBottom: 6 }}>Playlist</div>
+          <div className="muted" style={{ marginBottom: 6 }}>List · songs</div>
           <input className="hero-title" style={{ border: 0, background: 'transparent', width: '100%', padding: 0, color: 'inherit' }} value={l.name} aria-label="Playlist name" onChange={(e) => upsert('lists', [{ ...l, name: e.target.value, updated_at: now() }])} />
           <input className="input" style={{ width: '100%', marginTop: 8, background: 'transparent' }} placeholder="Add a description" value={l.description ?? ''} onChange={(e) => upsert('lists', [{ ...l, description: e.target.value }])} />
           <div className="hero-meta">{rows.length} song{rows.length === 1 ? '' : 's'}{total > 0 && <span>{totalTime(total)}</span>}</div>
@@ -88,13 +88,13 @@ export default function PlaylistView({ list: l }: { list: List }) {
         <SelectButton />
         <button className="btn" disabled={!rows.length} onClick={exportCsv} title="Spreadsheet with Apple Music links">Export CSV</button>
         <button className="btn" disabled={!rows.length} onClick={exportTxt} title="“Artist - Title” lines — paste into TuneMyMusic or Soundiiz to recreate it in Apple Music">Export text</button>
-        <button className="btn danger" onClick={async () => { if (confirm(`Delete the playlist “${l.name}”? The songs stay in your library.`)) { await deleteList(l); nav('/lists'); } }}>Delete</button>
+        <MoreMenu><MergeListInto list={l} /><button className="btn danger" onClick={async () => { if (confirm(`Delete the list “${l.name}”? The songs stay in your library.`)) { await deleteList(l); nav('/lists'); } }}>Delete</button></MoreMenu>
       </div>
 
       <ListAdder list={l} items={items} />
 
       {picking && <CoverPicker list={l} items={items} onClose={() => setPicking(false)} />}
-      {!rows.length ? <div className="empty">No songs yet. Search above, or use “+ Playlist” on any album’s tracklist.</div> : view === 'albums' ? (
+      {!rows.length ? <div className="empty">No songs yet. Search above, or use + on any album’s tracklist.</div> : view === 'albums' ? (
         <CoverGrid groups={groupForCovers(ix, shown.map((x) => x.it))} label={l.name} onReorder={canDrag ? (ids) => void saveOrder(l, ids) : undefined} onRemove={(ids, title) => void removeItems(ids, title, true)} />
       ) : (
         <div className="table-wrap"><table className="table">

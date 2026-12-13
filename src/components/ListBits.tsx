@@ -1,13 +1,14 @@
 import { storeImage } from '../lib/images';
 import { PickTile, type Item } from './Select';
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { player } from '../lib/player';
 import { missingColumns } from '../lib/db';
 import { useStore, type Index } from '../lib/store';
+import { mergeLists } from '../lib/merge';
 import type { List, ListItem, Release } from '../lib/types';
 import { now } from '../lib/util';
 import { Cover, Credits, hue, Modal, TileRate } from './ui';
@@ -38,6 +39,12 @@ export function ListCover({ list, onClick }: { list: List; items?: ListItem[]; o
 }
 
 /** Shrink an image to a JPEG and save it to file storage; returns its web address. */
+/** A list that holds only songs (and at least one) behaves like a playlist: songs in order, with play. */
+export function songsOnly(l: List, ix: Index) {
+  const items = ix.itemsByList.get(l.id) ?? [];
+  return l.kind !== 'artists' && l.kind !== 'folder' && items.length > 0 && items.every((i) => i.entity_type === 'track');
+}
+
 export async function shrink(file: Blob, max = 700, folder = 'covers'): Promise<string> {
   const bmp = await createImageBitmap(file);
   const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
@@ -254,4 +261,22 @@ export function useRemoveFromList() {
     await remove('list_items', itemIds);
     say(`Removed ${itemIds.length > 1 ? `${itemIds.length} ${songs ? 'songs' : 'items'} from ` : ''}“${title}”`, { label: 'Undo', run: () => void upsert('list_items', removed) });
   };
+}
+
+/** "Merge into…": moves everything on this list onto another one (skipping what's already there) and removes this one. */
+export function MergeListInto({ list }: { list: List }) {
+  const st = useStore(); const live = useRef(st); live.current = st;
+  const nav = useNavigate();
+  const others = st.data.lists.filter((x) => x.id !== list.id && x.kind !== 'folder' && (list.kind === 'artists') === (x.kind === 'artists')).sort((a, b) => a.name.localeCompare(b.name));
+  if (!others.length) return null;
+  return (
+    <select className="select" aria-label="Merge into another list" value="" onChange={async (e) => {
+      const into = others.find((x) => x.id === e.target.value); if (!into) return;
+      if (!confirm(`Move everything on “${list.name}” onto “${into.name}” and remove “${list.name}”? Anything already on “${into.name}” isn't doubled up.`)) return;
+      await mergeLists(() => live.current, [list], into); st.say(`Merged into ${into.name}`); nav(`/list/${into.id}`);
+    }}>
+      <option value="">Merge into another list…</option>
+      {others.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+    </select>
+  );
 }

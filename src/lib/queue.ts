@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from 'react';
+import { soundcloudSearchEnabled } from './sources';
 import { autoLinkArtist, autoLinkRelease, findReleaseLabels, findTracklist, recheckRelease, secondPassRelease, soundcloudPassRelease } from './enrich';
 import type { Artist, Release, Track } from './types';
 import { norm, now, uid } from './util';
 
 /** Background linking queue: works through artists/releases, pacing itself per API. */
-type Job = { kind: 'artist' | 'release' | 'release2' | 'release3' | 'labels' | 'tracks' | 'recheck' | 'members'; id: string };
+type Job = { kind: 'artist' | 'release' | 'release2' | 'release3' | 'cover' | 'labels' | 'tracks' | 'recheck' | 'members'; id: string };
 interface Deps {
   getArtist(id: string): Artist | undefined;
   getRelease(id: string): Release | undefined;
@@ -98,6 +99,23 @@ async function run() {
             if (res.errors.length) state.errors++;
             if (res.names.length || !res.errors.length) await deps!.saveRelease({ ...deps!.getRelease(job.id)!, ext: { ...deps!.getRelease(job.id)!.ext, labels_at: now() } });
             state.last = `${r.artist_credit ?? ''} – ${r.title}${res.names.length ? `: ${res.names.join(', ')}` : ''}`;
+          } else if (job.kind === 'cover') {
+            // Missing cover: try each source in turn and stop at the first that finds one
+            const r = deps!.getRelease(job.id); if (!r || r.artwork_url) continue;
+            const name = deps!.releaseArtistName(r);
+            const passes = [() => autoLinkRelease(r, name, { genius: false, wiki: false }), () => secondPassRelease(r, name)];
+            if (await soundcloudSearchEnabled()) passes.push(() => soundcloudPassRelease(r, name));
+            let got = false;
+            for (const pass of passes) {
+              const cur = deps!.getRelease(job.id)!;
+              const res = await pass();
+              const next = { ...cur, ...res.patch, ext: { ...cur.ext, ...(res.patch.ext ?? {}), cover_tried_at: now() } } as Release;
+              await deps!.saveRelease(next);
+              if (res.errors.length) state.errors++;
+              if (next.artwork_url) { got = true; break; }
+            }
+            if (got) state.matched++;
+            state.last = `${r.artist_credit ?? ''} – ${r.title}${got ? ': cover found' : ': no cover found'}`;
           } else if (job.kind !== 'artist') {
             const r = deps!.getRelease(job.id); if (!r) continue;
             const name = deps!.releaseArtistName(r);

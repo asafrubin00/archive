@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import AddToPlaylist from '../components/AddToPlaylist';
 import { player } from '../lib/player';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AddToList, AnnotationPanel, Cover, fmtMs, LinkBar, LinksEditor, Modal, QuickRate } from '../components/ui';
@@ -54,7 +53,7 @@ export default function TrackPage() {
         </div>
       </div>
       <div style={{ margin: '22px 0' }}><LinkBar links={t.links} kind="track" name={t.title} artist={artistName} onEdit={() => setEditLinks(true)} /></div>
-      <div className="row"><button className="btn primary" disabled={busy} onClick={genius}>Get credits from Genius</button><button className="btn" onClick={() => player.play([t.id], 0)}>Play</button><AddToPlaylist trackIds={[t.id]} label="Add to playlist" /><AddToList type="track" id={t.id} /><button className="btn" onClick={() => setEditing(true)}>Edit</button></div>
+      <div className="row"><button className="btn primary" disabled={busy} onClick={genius}>Get credits from Genius</button><button className="btn" onClick={() => player.play([t.id], 0)}>Play</button><AddToList type="track" id={t.id} /><button className="btn" onClick={() => setEditing(true)}>Edit</button></div>
       <div className="two" style={{ marginTop: 28 }}>
         <div>
           {se && <iframe className="embed" title="SoundCloud player" src={se} height={166} style={{ marginBottom: 20 }} allow="autoplay" />}

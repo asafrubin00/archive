@@ -361,3 +361,43 @@ a.critic-score { text-decoration: underline; text-decoration-thickness: 1px; tex
 .sections span { opacity: .45; }
 .sections a:hover { text-decoration: none; color: var(--ink); }
 .backup-btn { display: flex; align-items: center; gap: 8px; padding: 0 6px 8px; }
+
+/* Compact header for artist, producer and label pages */
+.hero.person { grid-template-columns: auto 1fr; gap: 18px; align-items: center; margin-bottom: 14px; }
+.hero.person .cover { width: 88px; height: 88px; flex: 0 0 88px; }
+.hero.person .hero-name { font-size: 26px; }
+.hero.person .hero-meta { margin-top: 3px; gap: 10px; font-size: 12px; }
+.hero.person .hero-people { font-size: 13px; margin-top: 4px; }
+@media (max-width: 720px) { .hero.person { grid-template-columns: auto 1fr; } .hero.person .cover { max-width: 64px; width: 64px; height: 64px; flex-basis: 64px; } }
+.link-icons { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.link-ico { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); cursor: pointer; padding: 0; }
+.link-ico img { width: 14px; height: 14px; border-radius: 3px; }
+.link-ico:hover { border-color: var(--accent); text-decoration: none; }
+.more-menu { position: relative; display: inline-block; }
+.more-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 230px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); padding: 4px; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.more-pop > .btn, .more-pop > * > .btn { border: 0; background: none; text-align: left; justify-content: flex-start; width: 100%; }
+.more-pop > .btn:hover { background: var(--sunken); }
+.more-pop .select { margin: 4px; }
+
+/* Tracklist editor as a table */
+.te-table td { padding: 3px 4px; vertical-align: top; }
+.te-table .input { width: 100%; height: 28px; }
+.te-table td:nth-child(2) .input, .te-table td:nth-child(3) .input { width: 44px; }
+.te-table td:nth-child(7) .input { width: 62px; }
+.te-table td:nth-child(4) { width: 38%; min-width: 220px; }
+.te-table td:nth-child(5), .te-table td:nth-child(6) { width: 22%; min-width: 140px; }
+.te-table tr.deleted { opacity: .45; }
+.te-table tr.drop-here td { border-top: 2px solid var(--accent); }
+.te-handle { cursor: grab; color: var(--muted); user-select: none; width: 18px; padding-top: 8px !important; }
+.edition-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.edition-note a { color: var(--accent); }
+.edition-note .select { height: 26px; font-size: 12px; }
+
+/* Drag-to-select box */
+.marquee { position: fixed; z-index: 80; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; border-radius: 2px; }
+body.marquee-on, body.marquee-on * { user-select: none !important; cursor: crosshair; }
+.pick-tile img, .pick-tile a { -webkit-user-drag: none; }
+.export-sheets { display: grid; gap: 10px; max-height: 60vh; overflow: auto; }
+.export-sheet { border: 1px solid var(--line); border-radius: var(--radius-m); padding: 8px 10px; }
+.export-sheet.off { opacity: .6; }
+.export-cols { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }

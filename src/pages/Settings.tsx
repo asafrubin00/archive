@@ -96,6 +96,9 @@ export default function Settings() {
         <div className="row" style={{ marginTop: 12 }}><button className="btn primary" disabled={!!importing} onClick={commit}>Import</button><button className="btn" onClick={() => setPreview(null)}>Cancel</button><span className="muted small">{importing}</span></div>
       </div>}
 
+      <h2 className="h-sec">Missing pictures</h2>
+      <MissingPictures />
+
       <h2 className="h-sec">Links, artwork and photos</h2>
       <p className="muted" style={{ marginTop: 0 }}>Matches everything against Apple Music, MusicBrainz, Wikipedia, Deezer and Genius. It runs in the background while this site is open, about 3 seconds per release (Apple's limit). Anything it isn't sure about is left for you to match by hand.</p>
       <div className="row">
@@ -190,5 +193,29 @@ function SetPassword() {
       {mismatch && <p className="small" style={{ color: 'var(--danger)' }}>The two don’t match.</p>}
       {msg && <p className="small" style={{ color: msg.ok ? undefined : 'var(--danger)' }}>{msg.text}</p>}
     </form>
+  );
+}
+
+/** One run that looks for every missing album cover and artist photo, then shows what's still missing. */
+function MissingPictures() {
+  const { data, say } = useStore();
+  const q = useLinkQueue();
+  const noCover = data.releases.filter((r) => !r.artwork_url);
+  const noPhoto = data.artists.filter((a) => !a.image_url);
+  const tried = noCover.filter((r) => r.ext.cover_tried_at).length;
+  return (
+    <div>
+      <p className="muted" style={{ marginTop: 0 }}>{noCover.length.toLocaleString()} releases have no cover and {noPhoto.length.toLocaleString()} artists have no photo.{tried ? ` ${tried} of those releases were already searched and nothing turned up: often mixtapes and leaks that aren't online anywhere.` : ''}</p>
+      <div className="row">
+        <button className="btn primary" disabled={!noCover.length && !noPhoto.length} onClick={() => {
+          linkQueue.add('cover', noCover.filter((r) => !r.ext.cover_tried_at).map((r) => r.id)); linkQueue.add('artist', noPhoto.map((a) => a.id));
+          say('Looking for missing pictures in the background');
+        }}>Find missing pictures</button>
+        {tried > 0 && <button className="btn" onClick={() => { linkQueue.add('cover', noCover.map((r) => r.id)); say('Trying every missing cover again'); }}>Try all again</button>}
+        <Link className="btn" to="/library?linked=nocover&view=table">See releases with no cover</Link>
+        <Link className="btn" to="/artists">Artists</Link>
+        {(q.running || q.pending > 0) && <span className="small muted">{q.pending} to go · {q.matched} found{q.last ? ` · ${q.last}` : ''}</span>}
+      </div>
+    </div>
   );
 }

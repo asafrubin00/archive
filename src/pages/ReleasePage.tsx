@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AddToList, AnnotationPanel, Cover, Credits, fmtDate, fmtMs, LinkBar, LinksEditor, Modal, QuickRate } from '../components/ui';
 import { autoLinkRelease, findReleaseLabels, followLinks, tracklistSources } from '../lib/enrich';
 import AddToPlaylist from '../components/AddToPlaylist';
+import { editionMode, editionOf, editionsOf, extraSongs, findOriginal, isInstrumental, looksLikeEdition } from '../lib/editions';
 import BulkBar from '../components/BulkBar';
 import { PickRow, SelectButton, SelectionProvider } from '../components/Select';
 import { player, usePlayer } from '../lib/player';
@@ -160,6 +161,7 @@ export default function ReleasePage() {
             {tracks.length > 0 && <span>{tracks.length} tracks</span>}
             <QuickRate type="release" id={r.id} />
           </div>
+          <EditionLink release={r} />
         </div>
       </div>
 
@@ -200,7 +202,7 @@ export default function ReleasePage() {
           <h2 className="h-sec">Tracklist {tracks.length > 0 && <span className="muted">{fmtMs(tracks.reduce((s, t) => s + (t.duration_ms ?? 0), 0))}</span>}
             {tracks.length > 0 && <span className="row" style={{ marginLeft: 'auto', gap: 6, fontSize: 14, fontWeight: 400 }}>
               <button className="btn sm" onClick={() => player.play(tracks.map((x) => x.id), 0, r.title)}>Play album</button>
-              <AddToPlaylist trackIds={tracks.map((x) => x.id)} label="Add album to playlist" />
+              <AddToPlaylist trackIds={tracks.map((x) => x.id)} label="Add songs to a list" />
               {!editTracks && <button className="btn sm" onClick={() => setEditTracks(true)}>Edit tracklist</button>}
               {!editTracks && <SelectButton />}
             </span>}</h2>
@@ -226,6 +228,7 @@ export default function ReleasePage() {
                 </PickRow>);
             })}</ol>
           )}
+          <EditionSongs release={r} tracks={tracks} />
 
           <h2 className="h-sec">Critics</h2>
           <CriticScores release={r} artistName={artistName} />
@@ -378,6 +381,17 @@ function TracklistEditor({ release, tracks, onClose }: { release: Release; track
   const [rows, setRows] = useState(initial);
   const [saving, setSaving] = useState(false);
   const set = (i: number, patch: Partial<DraftRow>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  // Drag to reorder: track numbers are rewritten to follow the new order (counting within each disc)
+  const dragFrom = useRef<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const move = (from: number | null, to: number) => {
+    if (from === null || from === to) return;
+    setRows((rs) => {
+      const next = [...rs]; const [x] = next.splice(from, 1); next.splice(to, 0, x);
+      const count = new Map<string, number>();
+      return next.map((r) => { if (r.deleted) return r; const n = (count.get(r.disc) ?? 0) + 1; count.set(r.disc, n); return { ...r, number: String(n) }; });
+    });
+  };
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => norm(x) === norm(b[i]));
   async function save() {
     const rated = rows.filter((r) => r.deleted && !r.isNew && (ix.ann.has(`track:${r.id}`) || st.data.list_items.some((i) => i.entity_id === r.id)));
@@ -409,26 +423,25 @@ function TracklistEditor({ release, tracks, onClose }: { release: Release; track
   }
   return (
     <div className="tracklist-edit">
-      <div className="small muted">Type a name and press Enter to add it; × removes it. Lengths as m:ss.</div>
-      {rows.map((r, i) => (
-        <div key={r.id} className={`te-row${r.deleted ? ' deleted' : ''}`}>
-          <div className="te-fields">
-            <input className="input num" aria-label="Track number" value={r.number} onChange={(e) => set(i, { number: e.target.value })} placeholder="#" />
-            <input className="input num small" aria-label="Disc" value={r.disc} onChange={(e) => set(i, { disc: e.target.value })} placeholder="disc" />
-          </div>
-          <div className="te-fields">
-            <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
-              <input className="input" style={{ flex: 1 }} aria-label="Title" value={r.title} disabled={r.deleted} onChange={(e) => set(i, { title: e.target.value })} placeholder="Song title" />
-              <input className="input num" style={{ width: 70 }} aria-label="Length" value={r.length} disabled={r.deleted} onChange={(e) => set(i, { length: e.target.value })} placeholder="m:ss" />
-            </div>
-            {!r.deleted && <div className="te-two">
-              <div><span className="label">Featuring</span><PeopleInput value={r.feats} onChange={(v) => set(i, { feats: v })} placeholder="Add featured artist" /></div>
-              <div><span className="label">Producers</span><PeopleInput value={r.prods} onChange={(v) => set(i, { prods: v })} placeholder="Add producer" producersFirst /></div>
-            </div>}
-          </div>
-          <button type="button" className="btn sm ghost" onClick={() => (r.isNew ? setRows((rs) => rs.filter((_, j) => j !== i)) : set(i, { deleted: !r.deleted }))}>{r.deleted ? 'Undo' : 'Remove'}</button>
-        </div>
-      ))}
+      <div className="small muted">Drag ⠿ to reorder (numbers follow). In Featuring and Producers, type a name and press Enter; × removes it. Lengths as m:ss.</div>
+      <div className="table-wrap"><table className="table te-table">
+        <thead><tr><th aria-label="Move" /><th className="num">#</th><th className="num">Disc</th><th>Title</th><th>Featuring</th><th>Producers</th><th className="num">Length</th><th aria-label="Remove" /></tr></thead>
+        <tbody>{rows.map((r, i) => (
+          <tr key={r.id} className={`${r.deleted ? 'deleted' : ''}${dragOver === i ? ' drop-here' : ''}`}
+            onDragOver={(e) => { if (dragFrom.current !== null) { e.preventDefault(); setDragOver(i); } }}
+            onDragLeave={() => setDragOver((d) => (d === i ? null : d))}
+            onDrop={(e) => { e.preventDefault(); move(dragFrom.current, i); dragFrom.current = null; setDragOver(null); }}>
+            <td className="te-handle" draggable onDragStart={(e) => { dragFrom.current = i; e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => { dragFrom.current = null; setDragOver(null); }} title="Drag to reorder">⠿</td>
+            <td><input className="input num" aria-label="Track number" value={r.number} onChange={(e) => set(i, { number: e.target.value })} placeholder="#" /></td>
+            <td><input className="input num" aria-label="Disc" value={r.disc} onChange={(e) => set(i, { disc: e.target.value })} placeholder="–" /></td>
+            <td><input className="input" aria-label="Title" value={r.title} disabled={r.deleted} onChange={(e) => set(i, { title: e.target.value })} placeholder="Song title" /></td>
+            <td>{!r.deleted && <PeopleInput value={r.feats} onChange={(v) => set(i, { feats: v })} placeholder="Add" />}</td>
+            <td>{!r.deleted && <PeopleInput value={r.prods} onChange={(v) => set(i, { prods: v })} placeholder="Add" producersFirst />}</td>
+            <td><input className="input num" aria-label="Length" value={r.length} disabled={r.deleted} onChange={(e) => set(i, { length: e.target.value })} placeholder="m:ss" /></td>
+            <td><button type="button" className="btn sm ghost" title={r.deleted ? 'Keep this song' : 'Remove this song'} onClick={() => (r.isNew ? setRows((rs) => rs.filter((_, j) => j !== i)) : set(i, { deleted: !r.deleted }))}>{r.deleted ? 'Undo' : '×'}</button></td>
+          </tr>
+        ))}</tbody>
+      </table></div>
       <div className="row">
         <button type="button" className="btn" onClick={() => setRows((rs) => [...rs, { id: uid(), isNew: true, deleted: false, number: String(rs.filter((x) => !x.deleted).length + 1), disc: '', title: '', length: '', feats: [], prods: [] }])}>+ Add song</button>
         <span className="spacer" />
@@ -633,4 +646,47 @@ function MatchWizard({ release, artistName, onClose }: { release: Release; artis
         <button className="btn primary" disabled={saving || !Object.values(pick).some(Boolean)} onClick={apply}>{saving ? 'Saving…' : 'Save these links'}</button></div>
     </Modal>
   );
+}
+
+/** On an edition: which album it's an edition of, and whether it's folded into it or has its own tile. */
+function EditionLink({ release: r }: { release: Release }) {
+  const st = useStore(); const { ix, data } = st;
+  const o = editionOf(r) ? ix.releases.get(editionOf(r)!) : undefined;
+  const save = (ext: Record<string, unknown>) => st.upsert('releases', [{ ...r, ext: { ...r.ext, ...ext }, updated_at: now() }]);
+  if (o) return (
+    <div className="edition-note">
+      Edition of <Link to={`/release/${o.id}`}>{o.title}</Link> ·
+      <select className="select" value={editionMode(r)} aria-label="How this edition shows" onChange={(e) => void save({ edition_mode: e.target.value })}>
+        <option value="folded">Folded into it (no tile of its own)</option><option value="separate">Shown separately</option></select>
+      <button className="btn sm ghost" onClick={() => void save({ edition_of: undefined, edition_mode: undefined, edition_checked: now() })}>Unlink</button>
+    </div>
+  );
+  if (!looksLikeEdition(r)) return null;
+  const guess = findOriginal(data.releases, r);
+  const same = data.releases.filter((x) => x.id !== r.id && norm(x.artist_credit ?? '') === norm(r.artist_credit ?? '')).sort((a, b) => a.title.localeCompare(b.title));
+  return (
+    <div className="edition-note">
+      {guess ? <>Looks like an edition of <Link to={`/release/${guess.id}`}>{guess.title}</Link> <button className="btn sm" onClick={() => void save({ edition_of: guess.id, edition_mode: isInstrumental(r) ? 'folded' : 'folded' })}>Link it</button></> : 'An edition of…'}
+      <select className="select" value="" aria-label="Link to an original album" onChange={(e) => { if (e.target.value) void save({ edition_of: e.target.value, edition_mode: 'folded' }); }}>
+        <option value="">{guess ? 'or pick another…' : 'Pick the original album…'}</option>{same.map((x) => <option key={x.id} value={x.id}>{x.title}{x.year ? ` (${x.year})` : ''}</option>)}</select>
+    </div>
+  );
+}
+
+/** On an original album: the extra songs from each edition folded into it, and a link to every edition. */
+function EditionSongs({ release: r, tracks }: { release: Release; tracks: Track[] }) {
+  const st = useStore(); const { ix, data } = st;
+  const eds = editionsOf(ix, data.releases, r.id);
+  useEffect(() => { if (eds.length) void st.loadReleaseTracks(eds.map((e) => e.id)); }, [eds.map((e) => e.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!eds.length) return null;
+  return <>{eds.map((e) => {
+    const all = ((ix.tracksByRelease.get(e.id) ?? []) as Track[]).slice().sort((a, b) => (a.disc ?? 1) - (b.disc ?? 1) || (a.number ?? 0) - (b.number ?? 0));
+    const extra = extraSongs(all, tracks);
+    return (
+      <div key={e.id}>
+        <h2 className="h-sec"><Link to={`/release/${e.id}`}>{e.title}</Link> <span className="muted">{isInstrumental(e) ? 'instrumental version' : `+${extra.length} song${extra.length === 1 ? '' : 's'}`}{editionMode(e) === 'separate' ? ' · shown separately' : ''}</span></h2>
+        {!isInstrumental(e) && extra.length > 0 && <ol className="tracklist">{extra.map((t) => <li key={t.id}><span className="muted num">{t.number ?? ''}</span><Link to={`/track/${t.id}`}>{t.title}</Link><span className="muted num">{t.duration_ms ? fmtMs(t.duration_ms) : ''}</span></li>)}</ol>}
+      </div>
+    );
+  })}</>;
 }

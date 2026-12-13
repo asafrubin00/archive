@@ -59,7 +59,7 @@ export type Index = ReturnType<typeof buildIndex>;
 export { norm, annId };
 
 
-interface Store {
+export interface Store {
   data: DataSet; ix: Index; loading: boolean; error: string | null;
   toast: string | null; toastAction: { label: string; run: () => void } | null; say(msg: string, action?: { label: string; run: () => void }): void;
   upsert<T extends TableName>(table: T, rows: Tables[T][]): Promise<void>;
@@ -451,7 +451,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await upsert('list_items', add);
     const l = ixRef.current.lists.get(listId);
     if (l) await upsert('lists', [{ ...l, updated_at: now() }]);
-    say(add.length ? `Added ${add.length === 1 ? '1 song' : `${add.length} songs`} to ${l?.name ?? 'playlist'}` : 'Already on that playlist');
+    say(add.length ? `Added ${add.length === 1 ? '1 song' : `${add.length} songs`} to ${l?.name ?? 'the list'}` : 'Already on that list');
     return add.length;
   }, [upsert, say]);
 
