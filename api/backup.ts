@@ -14,7 +14,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!env.CRON_SECRET || req.headers.authorization !== `Bearer ${env.CRON_SECRET}`) return res.status(401).json({ error: 'Not allowed' });
   const url = env.SUPABASE_URL ?? env.VITE_SUPABASE_URL; const key = env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return res.status(500).json({ error: 'Backup settings missing' });
-  const h = { apikey: key, Authorization: `Bearer ${key}` };
+  // New-style secret keys (sb_secret_…) go in the apikey header only; old service_role keys are JWTs and go in both
+  const h: Record<string, string> = key.startsWith('eyJ') ? { apikey: key, Authorization: `Bearer ${key}` } : { apikey: key };
 
   const data: Record<string, unknown[]> = {};
   await Promise.all(TABLES.map(async (t) => {
@@ -28,6 +29,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     data[t] = rows;
   })).catch((e) => { res.status(502).json({ error: (e as Error).message }); });
   if (res.headersSent) return;
+  if (!data.releases?.length) return res.status(500).json({ error: 'Read 0 releases: the key is not a server key' });
 
   const body = new Blob([JSON.stringify({ app: 'archive', version: 2, exported: new Date().toISOString(), tables: data })]).stream().pipeThrough(new CompressionStream('gzip'));
   const gz = new Uint8Array(await new Response(body).arrayBuffer());
