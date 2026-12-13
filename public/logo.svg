@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<rect width="512" height="512" fill="#0D1729"/>
+<g fill="none" stroke="#CFA54E" stroke-linecap="round" stroke-linejoin="round">
+<path d="M76 184 L256 90 L436 184 Z" stroke-width="13"/>
+<path d="M256 134 q-20 -10 -38 -5 v30 q18 -5 38 5 z M256 134 q20 -10 38 -5 v30 q-18 -5 -38 5 z" stroke-width="7"/>
+<rect x="84" y="196" width="344" height="24" rx="3" stroke-width="10"/>
+<line x1="98" y1="234" x2="174" y2="234" stroke-width="8"/>
+<path d="M111 240 Q136 252 161 240" stroke-width="7"/>
+<path d="M111 260 a11 11 0 1 1 11 -11 M112 252 a4 4 0 1 1 4 -4" stroke-width="6"/>
+<path d="M161 260 a11 11 0 1 0 -11 -11 M160 252 a4 4 0 1 0 -4 -4" stroke-width="6"/>
+<rect x="119" y="266" width="34" height="102" stroke-width="9"/>
+<line x1="131" y1="280" x2="131" y2="354" stroke-width="4.5"/><line x1="141" y1="280" x2="141" y2="354" stroke-width="4.5"/>
+<rect x="111" y="372" width="50" height="12" rx="2" stroke-width="8"/><line x1="178" y1="234" x2="254" y2="234" stroke-width="8"/>
+<path d="M191 240 Q216 252 241 240" stroke-width="7"/>
+<path d="M191 260 a11 11 0 1 1 11 -11 M192 252 a4 4 0 1 1 4 -4" stroke-width="6"/>
+<path d="M241 260 a11 11 0 1 0 -11 -11 M240 252 a4 4 0 1 0 -4 -4" stroke-width="6"/>
+<rect x="199" y="266" width="34" height="102" stroke-width="9"/>
+<line x1="211" y1="280" x2="211" y2="354" stroke-width="4.5"/><line x1="221" y1="280" x2="221" y2="354" stroke-width="4.5"/>
+<rect x="191" y="372" width="50" height="12" rx="2" stroke-width="8"/><line x1="258" y1="234" x2="334" y2="234" stroke-width="8"/>
+<path d="M271 240 Q296 252 321 240" stroke-width="7"/>
+<path d="M271 260 a11 11 0 1 1 11 -11 M272 252 a4 4 0 1 1 4 -4" stroke-width="6"/>
+<path d="M321 260 a11 11 0 1 0 -11 -11 M320 252 a4 4 0 1 0 -4 -4" stroke-width="6"/>
+<rect x="279" y="266" width="34" height="102" stroke-width="9"/>
+<line x1="291" y1="280" x2="291" y2="354" stroke-width="4.5"/><line x1="301" y1="280" x2="301" y2="354" stroke-width="4.5"/>
+<rect x="271" y="372" width="50" height="12" rx="2" stroke-width="8"/><line x1="338" y1="234" x2="414" y2="234" stroke-width="8"/>
+<path d="M351 240 Q376 252 401 240" stroke-width="7"/>
+<path d="M351 260 a11 11 0 1 1 11 -11 M352 252 a4 4 0 1 1 4 -4" stroke-width="6"/>
+<path d="M401 260 a11 11 0 1 0 -11 -11 M400 252 a4 4 0 1 0 -4 -4" stroke-width="6"/>
+<rect x="359" y="266" width="34" height="102" stroke-width="9"/>
+<line x1="371" y1="280" x2="371" y2="354" stroke-width="4.5"/><line x1="381" y1="280" x2="381" y2="354" stroke-width="4.5"/>
+<rect x="351" y="372" width="50" height="12" rx="2" stroke-width="8"/>
+<rect x="84" y="392" width="344" height="16" rx="2" stroke-width="9"/><rect x="66" y="416" width="380" height="18" rx="2" stroke-width="9"/>
+</g></svg>

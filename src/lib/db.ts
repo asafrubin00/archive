@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { get, set } from 'idb-keyval';
+import { createStore, get, set } from 'idb-keyval';
 import { TABLES, type DataSet, type TableName, type Tables, type Track } from './types';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -189,3 +189,15 @@ const localAdapter: Adapter = {
 export const adapter: Adapter = supabase ? cloudAdapter : localAdapter;
 
 export { uid, now } from './util';
+
+// A copy of the library kept on this device, so the app opens instantly and the server copy loads in the background
+const cacheStore = typeof indexedDB === 'undefined' ? undefined : createStore('archive-cache', 'kv');
+export async function loadCached(): Promise<DataSet | null> {
+  try { return cacheStore ? ((await get('music', cacheStore)) ?? null) : null; } catch { return null; }
+}
+let saveTimer: number | undefined;
+export function saveCached(d: DataSet) {
+  if (!cacheStore) return;
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => { set('music', d, cacheStore).catch(() => undefined); }, 1500);
+}

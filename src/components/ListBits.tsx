@@ -1,3 +1,4 @@
+import { storeImage } from '../lib/images';
 import { PickTile, type Item } from './Select';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
@@ -36,13 +37,13 @@ export function ListCover({ list, onClick }: { list: List; items?: ListItem[]; o
     : <div className="cover">{body}</div>;
 }
 
-/** Shrink an image to a square-ish JPEG data URL so it can be stored with the list. */
-export async function shrink(file: Blob, max = 700): Promise<string> {
+/** Shrink an image to a JPEG and save it to file storage; returns its web address. */
+export async function shrink(file: Blob, max = 700, folder = 'covers'): Promise<string> {
   const bmp = await createImageBitmap(file);
   const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas'); c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
   c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.85);
+  return storeImage(c.toDataURL('image/jpeg', 0.85), folder);
 }
 
 export function CoverPicker({ list, items, onClose }: { list: List; items: ListItem[]; onClose: () => void }) {

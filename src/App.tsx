@@ -5,7 +5,7 @@ import { NavButtons, useScrollMemory } from './lib/nav';
 import { CriticAutoRefresh } from './components/Critics';
 import { seedAppleArtist } from './lib/sources';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Cover } from './components/ui';
 import Player from './components/Player';
 import { usePlayer } from './lib/player';
@@ -17,7 +17,6 @@ import Artists from './pages/Artists';
 import Charts from './pages/Charts';
 import Concerts from './pages/Concerts';
 import Find from './pages/Find';
-import Home from './pages/Home';
 import Library from './pages/Library';
 import ListPage, { Lists } from './pages/Lists';
 import ReleasePage from './pages/ReleasePage';
@@ -25,6 +24,7 @@ import Review, { needsReview } from './pages/Review';
 import LabelPage, { Labels } from './pages/Labels';
 import Settings from './pages/Settings';
 import TrackPage from './pages/TrackPage';
+import { BackupButton } from './components/BackupButton';
 
 function GlobalSearch() {
   const { data, ix } = useStore();
@@ -120,14 +120,15 @@ function Shell() {
   const artistsShown = useMemo(() => data.artists.filter((a) => shownInArtists(ix, a)).length, [data.artists, ix]);
   const toReview = useMemo(() => { const t = new Date().toISOString().slice(0, 10); return data.releases.filter((r) => needsReview(r, t)).length; }, [data.releases]);
   const nav: [string, string, number | null][] = [
-    ['/', 'Home', null], ['/library', 'Library', data.releases.length], ['/artists', 'Artists', artistsShown],
+    ['/library', 'Library', data.releases.length], ['/artists', 'Artists', artistsShown],
     ['/producers', 'Producers', producers], ['/labels', 'Labels', data.labels.length], ['/lists', 'Lists', data.lists.filter((l) => l.kind !== 'folder').length], ['/charts', 'Charts', null],
     ['/concerts', 'Concerts', data.concerts.length],
   ];
   return (
     <div className="shell">
       <aside className={`sidebar${menu ? ' open' : ''}`}>
-        <Link to="/" className="brand" aria-label="Sav Stanfield — home"><img src="/logo.jpg" alt="" /><span className="brand-name"><span>Sav</span><span>Stanfield</span></span></Link>
+        <Link to="/library" className="brand" aria-label="Archive"><img src="/logo.svg" alt="" /><span className="brand-name">Archive</span></Link>
+        <div className="sections"><a className="on" href="/library">Music</a><a href="https://archives-sand.vercel.app" title="Moving in soon">Books</a><span title="Coming soon">Movies</span><span title="Coming soon">TV</span><span title="Coming soon">Games</span></div>
         <nav className="nav">
           {nav.map(([to, label, n]) => <NavLink key={to} to={to} end={to === '/'}>{label}{n !== null && <span className="count">{n.toLocaleString()}</span>}</NavLink>)}
           <div className="nav-sep" />
@@ -136,6 +137,7 @@ function Shell() {
           <NavLink to="/settings">Import &amp; settings</NavLink>
         </nav>
         <div className="spacer" />
+        <BackupButton />
         <div className="small muted" style={{ padding: '0 8px' }}>{mode === 'local' ? 'Saved in this browser only' : 'Synced to your account'}</div>
       </aside>
       <div className="main">
@@ -150,7 +152,7 @@ function Shell() {
           {(missingTables.size > 0 || missingColumns.size > 0) && <div className="panel" style={{ marginBottom: 20, borderColor: 'var(--accent)' }}>One-time setup: the database needs a small update. In Supabase, open the SQL Editor, paste in {missingTables.size > 0 && <code>supabase/002-labels.sql</code>}{missingTables.size > 0 && missingColumns.size > 0 && ' and then '}{[...new Set([...missingColumns].map((c) => (c === 'lists.kind' ? 'supabase/003-playlists.sql' : 'supabase/005-list-order.sql')))].map((f, i) => <span key={f}>{i ? ' and ' : ''}<code>{f}</code></span>)} from the repo, click Run, then reload this page.</div>}
           {loading ? <div className="muted">Loading your library…</div> : error ? <div className="empty">Couldn't load your library: {error}</div> : (
             <Routes>
-              <Route path="/" element={<Home />} />
+              <Route path="/" element={<Navigate to="/library" replace />} />
               <Route path="/library" element={<Library />} />
               <Route path="/artists" element={<Artists producers={false} />} />
               <Route path="/artists/tidy" element={<TidyArtists />} />
@@ -168,7 +170,7 @@ function Shell() {
               <Route path="/labels" element={<Labels />} />
               <Route path="/label/:id" element={<LabelPage />} />
               <Route path="/settings" element={<Settings />} />
-              <Route path="*" element={<div className="empty">That page doesn't exist. <Link to="/">Go home</Link></div>} />
+              <Route path="*" element={<div className="empty">That page doesn't exist. <Link to="/library">Go to Library</Link></div>} />
             </Routes>
           )}
         </main>
@@ -204,7 +206,7 @@ function SignIn() {
         }
         setBusy(false);
       }}>
-        <div className="brand" style={{ margin: '0 0 18px' }}><img src="/logo.jpg" alt="" /><span className="brand-name"><span>Sav</span><span>Stanfield</span></span></div>
+        <div className="brand" style={{ margin: '0 0 18px' }}><img src="/logo.svg" alt="" /><span className="brand-name">Archive</span></div>
         {sent ? <p>Check <strong>{email}</strong> for a sign-in link.</p> : <>
           <label><span className="label">Email</span><input className="input" style={{ width: '100%' }} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
           {mode === 'password' && <label style={{ display: 'block', marginTop: 10 }}><span className="label">Password</span><input className="input" style={{ width: '100%' }} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>}

@@ -8,6 +8,7 @@ import { CriticSettings } from '../components/Critics';
 import { appleAlbumsByIds, appleIdFromUrl, ext, soundcloudSearchEnabled } from '../lib/sources';
 import { useStore } from '../lib/store';
 import { TABLES, type DataSet, type TableName } from '../lib/types';
+import { BackupButton } from '../components/BackupButton';
 
 function getTheme() { try { return localStorage.getItem('theme') ?? ''; } catch { return ''; } }
 function setTheme(t: string) {
@@ -43,18 +44,10 @@ export default function Settings() {
     }
     setImporting(''); setPreview(null); say('Spreadsheet imported');
   }
-  async function exportJson() {
-    setImporting('Preparing backup…');
-    const tracks = await adapter.allTracks().catch(() => data.tracks);
-    setImporting('');
-    const blob = new Blob([JSON.stringify({ app: 'savstanfield', version: 1, exported: new Date().toISOString(), data: { ...data, tracks } })], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `savstanfield-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }
   async function restoreJson(f: File) {
     try {
       const j = JSON.parse(await f.text()); const d = j.data as DataSet;
-      if (j.app !== 'savstanfield' || !d || !Array.isArray(d.releases)) throw new Error('Not a SavStanfield backup');
+      if (!['savstanfield', 'archive'].includes(j.app) || !d || !Array.isArray(d.releases)) throw new Error('Not an Archive backup');
       for (const t of TABLES) if (!Array.isArray(d[t])) (d as Record<string, unknown[]>)[t] = []; // older backups lack newer tables
       if (!confirm(`Replace everything with this backup from ${j.exported?.slice(0, 10)}? (${d.releases.length} releases)`)) return;
       setImporting('Restoring…'); await replaceAll(d); setImporting(''); say('Backup restored');
@@ -158,11 +151,11 @@ export default function Settings() {
       {Object.keys(checks).length > 0 && <table className="table" style={{ marginTop: 10 }}><tbody>{Object.entries(checks).map(([n, s]) => <tr key={n}><td style={{ fontWeight: 600 }}>{n}</td><td style={{ color: s === 'working' ? 'inherit' : s === 'checking…' ? 'var(--muted)' : 'var(--danger)' }}>{s}</td></tr>)}</tbody></table>}
 
       <h2 className="h-sec">Backup</h2>
-      <div className="row"><button className="btn" onClick={exportJson}>Download a backup</button>
+      <div className="row"><BackupButton full />
         <label className="btn">Restore from backup<input type="file" accept=".json" hidden onChange={(e) => e.target.files?.[0] && restoreJson(e.target.files[0])} /></label></div>
 
       <h2 className="h-sec">Appearance</h2>
-      <div className="seg">{[['', 'Match system'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => <button key={v} className={theme === v ? 'on' : ''} onClick={() => { setTheme(v); setT(v); }}>{l}</button>)}</div>
+      <div className="seg">{[['', 'Dark'], ['light', 'Light']].map(([v, l]) => <button key={v} className={theme === v ? 'on' : ''} onClick={() => { setTheme(v); setT(v); }}>{l}</button>)}</div>
 
       <h2 className="h-sec">Storage</h2>
       <p className="muted" style={{ marginTop: 0 }}>{mode === 'cloud' ? 'Your library is saved to your Supabase account and syncs across devices.' : 'Supabase isn’t connected, so your library is saved in this browser only. Download backups regularly.'}</p>

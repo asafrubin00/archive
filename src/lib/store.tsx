@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { adapter, emptyData } from './db';
+import { adapter, emptyData, loadCached, mode, saveCached } from './db';
+import { moveInlineImages } from './images';
 import { findReleaseLabels, findTracklist } from './enrich';
 import { songFeatures } from './features';
 import type { SourceTrack } from './sources';
@@ -111,6 +112,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const dataRef = useRef(data);
   dataRef.current = data;
   const timer = useRef<number>();
+  const upsertRef = useRef<(t: 'releases' | 'lists', rows: never[]) => Promise<void>>(async () => undefined);
 
   const say = useCallback((msg: string, action?: { label: string; run: () => void }) => {
     setToast(msg); setToastAction(action ?? null);
@@ -119,7 +121,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    adapter.loadAll().then(setData).catch((e) => setError(String(e.message ?? e))).finally(() => setLoading(false));
+    // Opens straight away from the copy kept on this device, then swaps in the fresh copy from the server
+    let fresh = false;
+    if (mode === 'cloud') loadCached().then((c) => { if (c && !fresh) { setData(c); setLoading(false); } });
+    adapter.loadAll().then((d) => {
+      fresh = true; setData(d); if (mode === 'cloud') saveCached(d);
+      moveInlineImages(d.releases, 'artwork_url', 'covers', (rows) => upsertRef.current('releases', rows as never[]))
+        .then(() => moveInlineImages(d.lists, 'cover_url', 'lists', (rows) => upsertRef.current('lists', rows as never[]))).catch(() => undefined);
+    }).catch((e) => { if (!dataRef.current.releases.length) setError(String(e.message ?? e)); }).finally(() => setLoading(false));
   }, []);
 
   const ix = useMemo(() => buildIndex(data), [data]);
@@ -145,6 +154,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       say(`Not saved: ${(e as Error).message}`, { label: 'OK', run: () => undefined }); throw e;
     }
   }, [say]);
+  upsertRef.current = upsert as never;
+  // Keep the device copy up to date as you edit
+  useEffect(() => { if (!loading && mode === 'cloud' && data.releases.length) saveCached(data); }, [data, loading]);
 
   const remove = useCallback(async (table: TableName, ids: string[]) => {
     if (!ids.length) return;
