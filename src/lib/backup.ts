@@ -50,12 +50,20 @@ export async function chooseFolder(): Promise<string | null> {
 
 /** Makes a backup. Returns where it went. */
 export async function backupNow(data: DataSet): Promise<string> {
+  // Chrome only allows the folder picker and permission prompt straight after a click, so sort the folder out FIRST,
+  // before the slow part (gathering every table)
+  let dir: Dir | undefined;
+  if (canSaveToFolder() && store) {
+    dir = await get<Dir>('dir', store).catch(() => undefined);
+    try {
+      if (!dir) { await chooseFolder(); dir = await get<Dir>('dir', store); }
+      if (dir && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') dir = undefined;
+    } catch (e) { if ((e as Error).name === 'AbortError') throw e; dir = undefined; }
+  }
   const blob = await buildBackup(data);
   const name = `archive-backup-${new Date().toISOString().slice(0, 10)}.json`;
   let where = 'Downloads';
-  let dir = canSaveToFolder() && store ? await get<Dir>('dir', store).catch(() => undefined) : undefined;
-  if (canSaveToFolder() && !dir) { try { await chooseFolder(); dir = await get<Dir>('dir', store!); } catch { dir = undefined; } }
-  if (dir && ((await dir.queryPermission({ mode: 'readwrite' })) === 'granted' || (await dir.requestPermission({ mode: 'readwrite' })) === 'granted')) {
+  if (dir) {
     const fh = await dir.getFileHandle(name, { create: true });
     const w = await fh.createWritable(); await w.write(blob); await w.close();
     where = dir.name;
