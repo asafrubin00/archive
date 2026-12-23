@@ -8,16 +8,17 @@ type Row = Record<string, unknown>;
 let db: Record<string, Row[]>; let down: string[]; let ownerless: string[];
 
 /** A small stand-in for the database and the sites, with made-up entries. */
-const ARTIST = { wrapperType: 'artist', artistId: 9, artistName: 'Test Rapper', artistLinkUrl: 'https://music.apple.com/gb/artist/test/9?uo=4' };
-const ALBUM = { wrapperType: 'collection', collectionId: 100, collectionName: 'Night Shift', artistName: 'Test Rapper', artistId: 9, releaseDate: '2024-03-01T00:00:00Z', collectionViewUrl: 'https://music.apple.com/gb/album/night-shift/100?uo=4', artworkUrl100: 'https://a.test/x/100x100bb.jpg' };
-const SONG = { wrapperType: 'track', trackId: 200, trackName: 'Clocking In', collectionId: 100, collectionName: 'Night Shift', artistName: 'Test Rapper', releaseDate: '2024-03-01T00:00:00Z' };
+const ARTIST = { id: 9, name: 'Test Rapper', link: 'https://www.deezer.com/artist/9', nb_fan: 5000 };
+const ALBUM = { id: 100, title: 'Night Shift', artist: ARTIST, release_date: '2024-03-01', record_type: 'album', fans: 4000, link: 'https://www.deezer.com/album/100', cover_xl: 'https://a.test/x.jpg' };
+const SONG = { id: 200, title: 'Clocking In', rank: 700000, artist: ARTIST, album: { id: 100, title: 'Night Shift' } };
 const FILM = { id: 1, media_type: 'movie', title: 'Night Shift', release_date: '1982-07-30', vote_count: 900, poster_path: '/p.jpg' };
 const BOOK = { key: '/works/OL5W', title: 'Night Shift', author_name: ['Stephen King'], author_key: ['OL1A'], first_publish_year: 1978, edition_count: 90, language: ['eng'], cover_i: 7 };
 function site(u: URL): unknown {
   const p = u.searchParams;
-  if (u.host === 'itunes.apple.com') {
-    if (u.pathname === '/lookup') return { results: [ARTIST, ALBUM, SONG].filter((x) => String({ artist: ARTIST.artistId, collection: ALBUM.collectionId, track: SONG.trackId }[x.wrapperType as 'artist']) === p.get('id')) };
-    return { results: { musicArtist: [ARTIST], album: [ALBUM], song: [SONG] }[p.get('entity')!] };
+  if (u.host === 'api.deezer.com') {
+    const [a, b] = u.pathname.slice(1).split('/');
+    if (a === 'search') return { data: { artist: [ARTIST], album: [ALBUM, { ...ALBUM, id: 101, title: 'Night Shift (Clean)' }], track: [SONG] }[b] };
+    const hit = { artist: ARTIST, album: ALBUM, track: SONG }[a]; return hit && String(hit.id) === b ? hit : { error: { code: 800 } };
   }
   if (u.host === 'musicbrainz.org') return { 'release-groups': [{ id: '11111111-1111-1111-1111-111111111111', title: 'Night Shift', 'primary-type': 'Album', 'artist-credit': [{ name: 'Test Rapper' }] }] };
   if (u.host === 'api.themoviedb.org') return u.pathname.includes('search') ? { results: [FILM, { id: 2, media_type: 'person', name: 'Night Shift' }] } : { ...FILM, credits: { crew: [{ name: 'Ron Howard', job: 'Director' }] } };
@@ -83,11 +84,11 @@ describe('quick add', () => {
     expect((await find('Night Shift', 'https://www.goodreads.com/book/1')).results[0].key).toBe('book:OL5W');
     expect((await find('Night Shift', 'https://letterboxd.com/film/x')).results[0].key).toBe('movie:1');
   });
-  it('still answers when a site is down', async () => { down = ['itunes.apple.com']; const r = await find('Night Shift'); expect(r.failed).toEqual(['Apple Music']); expect(r.results.length).toBeGreaterThan(1); });
+  it('still answers when a site is down', async () => { down = ['api.deezer.com']; const r = await find('Night Shift'); expect(r.failed).toEqual(['Music']); expect(r.results.length).toBeGreaterThan(1); });
 
   it('adds an album with its artist and the check-out list, and only once', async () => {
     expect(await put('album:100')).toMatchObject({ status: 200, message: 'Added “Night Shift” by Test Rapper to your library and Albums to check out' });
-    expect(db.releases[0]).toMatchObject({ title: 'Night Shift', type: 'Album', date: '2024-03-01', year: 2024, artist_credit: 'Test Rapper', links: { apple: 'https://music.apple.com/gb/album/night-shift/100' } });
+    expect(db.releases[0]).toMatchObject({ title: 'Night Shift', type: 'Album', date: '2024-03-01', year: 2024, artist_credit: 'Test Rapper', links: { deezer: 'https://www.deezer.com/album/100' } });
     expect(db.credits[0]).toMatchObject({ artist_id: db.artists[0].id, release_id: db.releases[0].id, role: 'primary' });
     expect(db.list_items.at(-1)).toMatchObject({ list_id: 'l1', entity_id: db.releases[0].id, position: 5 });
     expect(await put('album:100')).toMatchObject({ already: true }); expect(await put('song:200')).toMatchObject({ already: true }); expect(db.releases).toHaveLength(1);
@@ -99,7 +100,7 @@ describe('quick add', () => {
     await put('album:100'); expect(db.artists).toHaveLength(1); expect(db.credits[0].artist_id).toBe('a1');
     expect(await put('artist:9')).toMatchObject({ already: true });
   });
-  it('knows an album from your spreadsheet that has no Apple link', async () => { db.releases.push({ id: 'r1', owner: OWNER, title: 'Night shift', artist_credit: 'Test Rapper & Friend', ext: {} }); expect(await put('album:100')).toMatchObject({ already: true }); });
+  it('knows an album from your spreadsheet that has no links', async () => { db.releases.push({ id: 'r1', owner: OWNER, title: 'Night shift', artist_credit: 'Test Rapper & Friend', ext: {} }); expect(await put('album:100')).toMatchObject({ already: true }); });
 
   it('adds a film to the watchlist with its details', async () => {
     expect(await put('movie:1')).toMatchObject({ message: 'Added “Night Shift” (1982) to your Watchlist' });
@@ -129,5 +130,5 @@ describe('who can add', () => {
     expect((await put('movie:1', '')).status).toBe(401); expect((await put('movie:1', 'Bearer someone')).status).toBe(401); expect((await put('movie:1', `Bearer ${CODE}`)).status).toBe(401); expect(db.md_items).toHaveLength(0);
     db.quick_codes.push({ id: 'c', owner: OWNER, hash: await hash(CODE) }); expect((await put('movie:1', `Bearer ${CODE}`)).status).toBe(200); expect(db.md_items[0].owner).toBe(OWNER);
   });
-  it('refuses keys it didn’t hand out', async () => { for (const k of ['', 'movie:1/../2', 'album:1,2', 'book:../x', 'person:3', null, { a: 1 }]) expect((await put(k)).status).toBe(404); });
+  it('refuses keys it didn’t hand out', async () => { for (const k of ['', 'movie:1/../2', 'album:1,2', 'book:../x', 'person:3', 'album:999', null, { a: 1 }]) expect((await put(k)).status).toBe(404); });
 });

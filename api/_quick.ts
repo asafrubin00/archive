@@ -25,8 +25,9 @@ const WAIT = 6000;
 
 async function get<T>(env: Env, src: string, path: string, params: Record<string, string | number> = {}): Promise<T> {
   const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
-  const late = new Promise<never>((_, no) => { setTimeout(() => no(new Error(`${src} took too long`)), WAIT).unref?.(); });
-  const r = await Promise.race([callSource(src, path, qs, env), late]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${src} took too long`)), WAIT); });
+  const r = await Promise.race([callSource(src, path, qs, env), late]).finally(() => clearTimeout(timer));
   if (r.status !== 200) throw new Error(`${src} returned ${r.status}`);
   return JSON.parse(r.body) as T;
 }
@@ -62,11 +63,13 @@ export function fit(q: ReturnType<typeof readQuery>, h: { title: string; by?: st
   if (q.by && by && words(norm(q.by)).some((w) => w.length > 2 && ` ${by} `.includes(` ${w} `))) s += 0.8;
   if (q.year && h.year) s += h.year === q.year ? 1 : Math.abs(h.year - q.year) === 1 ? 0.3 : -0.4;
   if (about === h.section || (about === 'movie' && h.section === 'tv') || (about === 'tv' && h.section === 'movie')) s += about === h.section ? 1.5 : 0.7;
-  return s + Math.min(1, Math.max(0, h.pop));
+  return s + 1.5 * Math.min(1, Math.max(0, h.pop));
 }
 
 // ——— Where each kind is looked up ———
-interface ItunesRow { wrapperType: string; collectionId: number; collectionName?: string; artistName: string; artistId?: number; artworkUrl100?: string; releaseDate?: string; collectionViewUrl?: string; collectionExplicitness?: string; trackId?: number; trackName?: string; artistLinkUrl?: string; trackExplicitness?: string }
+interface DzArtist { id: number; name: string; link?: string; picture_medium?: string; picture_xl?: string; nb_fan?: number }
+interface DzAlbum { id: number; title: string; link?: string; cover_medium?: string; cover_xl?: string; release_date?: string; record_type?: string; fans?: number; explicit_lyrics?: boolean; explicit_content_lyrics?: number; artist: DzArtist; contributors?: DzArtist[] }
+interface DzTrack { id: number; title: string; rank?: number; explicit_lyrics?: boolean; artist: DzArtist; album?: Omit<DzAlbum, 'artist'> }
 interface MBGroup { id: string; title: string; 'primary-type'?: string; 'secondary-types'?: string[]; 'first-release-date'?: string; 'artist-credit'?: { name: string; joinphrase?: string }[]; score?: number }
 interface Tmdb {
   id: number; media_type?: string; title?: string; name?: string; release_date?: string; first_air_date?: string; poster_path?: string | null; overview?: string; popularity?: number; vote_count?: number;
@@ -81,9 +84,8 @@ interface OLDoc { key: string; title: string; subtitle?: string; author_name?: s
 const OL_FIELDS = 'key,title,subtitle,author_name,author_key,first_publish_year,cover_i,number_of_pages_median,language,edition_count';
 
 const CLEAN = /[([]\s*(clean|edited)(\s+(version|edition))?\s*[)\]]/i;
-const art = (u?: string, n = 1200) => u?.replace(/\/\d+x\d+bb\./, `/${n}x${n}bb.`) ?? null;
-const albumTitle = (n = '') => n.replace(/\s*-\s*(single|ep)$/i, '');
-const albumKind = (n = '') => (/- single$/i.test(n) ? 'Single' : /- ep$/i.test(n) ? 'EP' : 'Album');
+const dzType = (a: { record_type?: string }) => ({ single: 'Single', ep: 'EP', compile: 'Compilation' }[a.record_type ?? ''] ?? 'Album');
+const asHit = (a: { title: string; artist: { name: string } }) => ({ title: a.title, by: a.artist.name, year: null, pop: 0, section: 'music' as const });
 const credit = (g: MBGroup) => (g['artist-credit'] ?? []).map((c) => c.name + (c.joinphrase ?? '')).join('');
 const mbType = (g: MBGroup) => (g['secondary-types']?.includes('Mixtape/Street') ? 'Mixtape' : g['primary-type'] ?? 'Other');
 const poster = (p?: string | null) => (p ? `https://image.tmdb.org/t/p/w342${p}` : null);
@@ -95,23 +97,30 @@ const cover = (d: OLDoc) => (d.cover_i ? `https://covers.openlibrary.org/b/id/${
 
 type Q = ReturnType<typeof readQuery>;
 const SOURCES: { section: Section; name: string; find: (q: Q, env: Env) => Promise<Raw[]> }[] = [
-  { section: 'music', name: 'Apple Music', find: async (q, env) => {
-    const ask = (entity: string, limit: number) => get<{ results: ItunesRow[] }>(env, 'itunes', 'search', { term: q.text, entity, media: 'music', limit });
-    const [artists, albums, songs] = await Promise.all([ask('musicArtist', 4), ask('album', 12), ask('song', 8)]);
-    const seen = new Set<string>(); const once = (k: string) => !seen.has(k) && !!seen.add(k);
+  // Deezer, because it knows what's popular: Apple's search puts covers and namesakes first. The app finds the Apple page afterwards.
+  { section: 'music', name: 'Music', find: async (q, env) => {
+    const ask = <T,>(what: string, limit: number) => get<{ data?: T[] }>(env, 'deezer', `search/${what}`, { q: q.text, limit }).then((r) => r.data ?? []);
+    const [artists, albums, songs] = await Promise.all([ask<DzArtist>('artist', 5), ask<DzAlbum>('album', 20), ask<DzTrack>('track', 20)]);
+    const once = <T,>(rows: T[], key: (r: T) => string) => [...new Map([...rows].reverse().map((r) => [key(r), r])).values()].reverse();
+    const by = (x: { title: string; artist: { name: string } }) => norm(`${x.title} ${x.artist.name}`);
+    const explicitFirst = <T extends { explicit_lyrics?: boolean }>(rows: T[]) => [...rows].sort((a, b) => Number(!!b.explicit_lyrics) - Number(!!a.explicit_lyrics));
+    // The albums behind the best-known songs count too: Deezer's album search can miss them
+    const fromSongs = songs.filter((t) => t.album && norm(t.album.title) && ` ${norm(q.text)} `.includes(` ${norm(t.album.title)} `)).map((t) => ({ ...t.album!, artist: t.artist, explicit_lyrics: t.explicit_lyrics }));
+    const pick = once(explicitFirst([...albums, ...fromSongs]).filter((a) => !CLEAN.test(a.title)), by).sort((a, b) => fit(q, asHit(b), 'music') - fit(q, asHit(a), 'music')).slice(0, 8);
+    const full = await Promise.all(pick.map((a) => get<DzAlbum>(env, 'deezer', `album/${a.id}`).catch(() => a)));
     return [
-      ...artists.results.filter((a) => a.artistId).map((a, i): Raw => ({ key: `artist:${a.artistId}`, section: 'music', type: 'Artist', title: a.artistName, year: null, image: null, pop: 1 - i * 0.2 })),
-      ...albums.results.filter((a) => a.collectionExplicitness !== 'cleaned' && !CLEAN.test(a.collectionName ?? '') && once(norm(`${a.collectionName} ${a.artistName}`)))
-        .map((a, i): Raw => ({ key: `album:${a.collectionId}`, section: 'music', type: albumKind(a.collectionName), title: albumTitle(a.collectionName), by: a.artistName, year: yr(a.releaseDate), image: art(a.artworkUrl100, 300), pop: 0.9 - i * 0.07 - (albumKind(a.collectionName) === 'Single' ? 0.25 : 0) })),
-      ...songs.results.filter((s) => s.trackId && s.trackExplicitness !== 'cleaned' && once(norm(`song ${s.trackName} ${s.artistName}`)))
-        .map((s, i): Raw => ({ key: `song:${s.trackId}`, section: 'music', type: 'Song', title: s.trackName!, by: s.artistName, year: yr(s.releaseDate), image: art(s.artworkUrl100, 300), pop: 0.6 - i * 0.07 })),
+      ...artists.map((a): Raw => ({ key: `artist:${a.id}`, section: 'music', type: 'Artist', title: a.name, year: null, image: a.picture_medium ?? null, pop: Math.log10(1 + (a.nb_fan ?? 0)) / 6.5 })),
+      ...full.filter((a) => a.title && a.explicit_content_lyrics !== 3).map((a): Raw => ({ key: `album:${a.id}`, section: 'music', type: dzType(a), title: a.title, by: a.artist.name, year: yr(a.release_date), image: a.cover_medium ?? null, pop: Math.log10(1 + (a.fans ?? 0)) / 5.5 - (dzType(a) === 'Single' ? 0.15 : 0) })),
+      ...once(explicitFirst(songs).filter((t) => !CLEAN.test(t.title)), by).map((t): Raw => ({ key: `song:${t.id}`, section: 'music', type: 'Song', title: t.title, by: t.artist.name, year: null, image: t.album?.cover_medium ?? null, pop: ((t.rank ?? 0) / 1e6) * 0.85 })),
     ];
   } },
-  // Mixtapes and anything else Apple doesn't carry
+  // Mixtapes and anything else that isn't on streaming
   { section: 'music', name: 'MusicBrainz', find: async (q, env) => {
     const words = q.text.replace(/[^\p{L}\p{N}\s]/gu, ' ').trim(); if (!words) return [];
     const title = q.title.replace(/["\\]/g, ' ');
-    const r = await get<{ 'release-groups': MBGroup[] }>(env, 'mb', 'release-group', { query: `releasegroup:"${title}"${q.by ? ` AND artist:"${q.by.replace(/["\\]/g, ' ')}"` : ''}`, limit: 6 });
+    const ask = () => get<{ 'release-groups': MBGroup[] }>(env, 'mb', 'release-group', { query: `releasegroup:"${title}"${q.by ? ` AND artist:"${q.by.replace(/["\\]/g, ' ')}"` : ''}`, limit: 6 });
+    // It turns people away for a second when it's busy
+    const r = await ask().catch(async () => { await new Promise((ok) => setTimeout(ok, 1200)); return ask(); });
     return r['release-groups'].map((g, i): Raw => ({ key: `mb:${g.id}`, section: 'music', type: mbType(g), title: g.title, by: credit(g), year: yr(g['first-release-date']), image: null, pop: 0.3 - i * 0.05 }));
   } },
   { section: 'movie', name: 'Movies and TV', find: async (q, env) => {
@@ -148,8 +157,8 @@ const names = (s: string) => [s, ...s.split(/\s*(?:&|,|\+|\/|\bx\b|\bwith\b|\bfe
 const sameArtist = (a: string, b: string) => { const B = names(b); return names(a).some((x) => B.includes(x)); };
 const extOf = (r: Row) => (r.ext ?? {}) as Record<string, unknown>;
 
-const findReleases = async (db: Db, titles: string[], appleIds: number[]) => {
-  const or = anyOf([...like('title', titles), ...(appleIds.length ? [`ext->>apple_id.in.(${appleIds.join(',')})`] : [])]);
+const findReleases = async (db: Db, titles: string[], deezerIds: number[]) => {
+  const or = anyOf([...like('title', titles), ...(deezerIds.length ? [`ext->>deezer_id.in.(${deezerIds.join(',')})`] : [])]);
   return or ? db.find('releases', { select: 'id,title,artist_credit,year,ext', or }) : [];
 };
 const findArtists = async (db: Db, list: string[]) => {
@@ -165,8 +174,8 @@ const findBooks = async (db: Db, titles: string[], works: string[]) => {
   const or = anyOf([...like('title', titles), ...(works.length ? [`ol_work_id.in.(${works.map((w) => quote(`/works/${w}`)).join(',')})`] : [])]);
   return or ? db.find('bk_books', { select: 'id,title,pub_year,status,ol_work_id', or }) : [];
 };
-const findRelease = (rows: Row[], title: string, by: string, appleId?: number) =>
-  rows.find((r) => appleId && Number(extOf(r).apple_id) === appleId) ?? rows.find((r) => norm(String(r.title)) === norm(title) && sameArtist(String(r.artist_credit ?? ''), by));
+const findRelease = (rows: Row[], title: string, by: string, deezerId?: number) =>
+  rows.find((r) => deezerId && Number(extOf(r).deezer_id) === deezerId) ?? rows.find((r) => norm(String(r.title)) === norm(title) && sameArtist(String(r.artist_credit ?? ''), by));
 const findArtist = (rows: Row[], name: string) => rows.find((a) => norm(String(a.name)) === norm(name)) ?? rows.find((a) => ((a.aliases as string[] | null) ?? []).some((x) => norm(x) === norm(name)));
 const MEDIA_ID: Record<string, string> = { movie: 'tmdb_id', tv: 'tmdb_id', steam: 'steam_id', igdb: 'igdb_id' };
 function findItem(rows: Row[], kind: string, src: string, id: string, title: string, year: number | null) {
@@ -191,15 +200,15 @@ const writtenBy = (people: Map<string, string[]>, by: string[]) => (r: Row) => {
 
 const statusName = (s: unknown, none = 'in your Archive') => (s ? String(s) : none);
 
-const LIMIT = 14, PER_TYPE = 4;
+const LIMIT = 12, PER_TYPE = 3;
 export async function search(raw: string, db: Db, env: Env, url?: string): Promise<{ query: string; results: Hit[]; failed: string[] }> {
   const q = readQuery(raw); const about = sectionOf(url); if (!norm(q.text) && !q.text) return { query: '', results: [], failed: [] };
   const failed: string[] = [];
   const found = (await Promise.all(SOURCES.map((s) => s.find(q, env).catch((e) => { console.error(`Quick add, ${s.name}:`, (e as Error).message); failed.push(s.name); return [] as Raw[]; })))).flat();
-  // An album on both sites is one result: Apple's, which has the cover
-  const apple = found.filter((h) => h.key.startsWith('album:'));
-  const ranked = found.filter((h) => !h.key.startsWith('mb:') || !apple.some((a) => norm(a.title) === norm(h.title) && sameArtist(a.by ?? '', h.by ?? '')))
-    .map((h) => ({ h, s: fit(q, h, about) })).filter((x) => x.s >= 0.9).sort((a, b) => b.s - a.s);
+  // An album on both sites is one result: the one with a cover
+  const streaming = found.filter((h) => h.key.startsWith('album:'));
+  const ranked = found.filter((h) => !h.key.startsWith('mb:') || !streaming.some((a) => norm(a.title) === norm(h.title) && sameArtist(a.by ?? '', h.by ?? '')))
+    .map((h) => ({ h, s: fit(q, h, about) })).sort((a, b) => b.s - a.s).filter((x, _i, all) => x.s >= Math.max(1.1, all[0].s - 2.6));
   const count = new Map<string, number>(); const top: Raw[] = [];
   for (const { h } of ranked) {
     const t = h.section === 'music' && !['Artist', 'Song'].includes(h.type) ? 'album' : h.type; const n = count.get(t) ?? 0;
@@ -240,7 +249,7 @@ async function toCheckOut(db: Db, what: 'Albums' | 'Artists', entity_type: strin
 
 async function addRelease(db: Db, r: { title: string; type: string; date: string | null; year: number | null; by: string; art: string | null; links: Record<string, string>; ext: Record<string, unknown> }, song?: string): Promise<Added> {
   const via = song && norm(song) !== norm(r.title) ? `, the ${r.type === 'Single' ? 'single' : r.type === 'EP' ? 'EP' : 'album'} with “${song}”,` : '';
-  const have = findRelease(await findReleases(db, [r.title], r.ext.apple_id ? [Number(r.ext.apple_id)] : []), r.title, r.by, r.ext.apple_id as number | undefined);
+  const have = findRelease(await findReleases(db, [r.title], r.ext.deezer_id ? [Number(r.ext.deezer_id)] : []), r.title, r.by, r.ext.deezer_id as number | undefined);
   if (have) return { ok: true, already: true, message: `“${have.title}”${via} is already in your library`, path: `/release/${have.id}` };
   // "A & B" is two artists only when you already have one of them and not the pair, as in the app
   const parts = splitNames(r.by); const known = await findArtists(db, [r.by, ...parts]);
@@ -261,11 +270,11 @@ async function addRelease(db: Db, r: { title: string; type: string; date: string
     undo: { drop: { ...(list ? { list_items: [list.id] } : {}), credits: credits.map((c) => c.id), releases: [id], ...(fresh.length ? { artists: fresh.map((a) => a.id) } : {}) } } };
 }
 
-const appleAlbum = (a: ItunesRow) => ({ title: albumTitle(a.collectionName), type: albumKind(a.collectionName), date: a.releaseDate?.slice(0, 10) ?? null, year: yr(a.releaseDate), by: a.artistName, art: art(a.artworkUrl100),
-  links: (a.collectionViewUrl ? { apple: a.collectionViewUrl.split('?')[0] } : {}) as Record<string, string>, ext: { apple_id: a.collectionId } });
-async function appleLookup(env: Env, id: string, type: string): Promise<ItunesRow> {
-  for (const country of ['GB', 'US']) { const hit = (await get<{ results: ItunesRow[] }>(env, 'itunes', 'lookup', { id, country })).results.find((x) => x.wrapperType === type); if (hit) return hit; }
-  throw new NotFound('Apple Music no longer has that one');
+/** Deezer answers a missing id with 200 and an error inside. */
+async function deezer<T extends { id: number }>(env: Env, path: string): Promise<T> { const r = await get<T & { error?: unknown }>(env, 'deezer', path); if (!r.id) throw new NotFound('That one has gone from the music database'); return r; }
+async function dzAlbum(env: Env, id: string | number) {
+  const a = await deezer<DzAlbum>(env, `album/${id}`); const date = a.release_date && /^[12]\d{3}-(?!00)/.test(a.release_date) ? a.release_date : null;
+  return { title: a.title, type: dzType(a), date, year: yr(date), by: a.artist.name, art: a.cover_xl ?? null, links: (a.link ? { deezer: a.link } : {}) as Record<string, string>, ext: { deezer_id: a.id } };
 }
 
 const KINDS = { movie: { path: '/movies', want: 'Watchlist' }, tv: { path: '/tv', want: 'Watchlist' }, game: { path: '/games', want: 'Wishlist' } } as const;
@@ -339,16 +348,16 @@ export async function add(key: string, db: Db, env: Env): Promise<Added> {
   const m = key.match(/^(?:(artist|album|song|movie|tv|steam|igdb):(\d{1,15})|(mb):([0-9a-f-]{36})|(book):(OL\d{1,12}W))$/); if (!m) throw new NotFound('Pick something from the results first');
   const src = m[1] ?? m[3] ?? m[5]; const id = m[2] ?? m[4] ?? m[6];
   if (src === 'book') return addBook(db, env, id);
-  if (src === 'album') return addRelease(db, appleAlbum(await appleLookup(env, id, 'collection')));
-  if (src === 'song') { const s = await appleLookup(env, id, 'track'); return addRelease(db, appleAlbum(await appleLookup(env, String(s.collectionId), 'collection')), s.trackName); }
+  if (src === 'album') return addRelease(db, await dzAlbum(env, id));
+  if (src === 'song') { const s = await deezer<DzTrack>(env, `track/${id}`); if (!s.album) throw new NotFound('That song has no album to add'); return addRelease(db, await dzAlbum(env, s.album.id), s.title); }
   if (src === 'mb') {
     const g = await get<MBGroup>(env, 'mb', `release-group/${id}`, { inc: 'artist-credits' }); const d = g['first-release-date'] || '';
     return addRelease(db, { title: g.title, type: mbType(g), date: d.length === 10 ? d : null, year: yr(d), by: credit(g), art: null, links: { musicbrainz: `https://musicbrainz.org/release-group/${g.id}` }, ext: { mbid: g.id } });
   }
   if (src === 'artist') {
-    const a = await appleLookup(env, id, 'artist'); const have = findArtist(await findArtists(db, [a.artistName]), a.artistName);
+    const a = await deezer<DzArtist>(env, `artist/${id}`); const have = findArtist(await findArtists(db, [a.name]), a.name);
     if (have) return { ok: true, already: true, message: `${have.name} is already in your library`, path: `/artist/${have.id}` };
-    const row = { id: uid(), name: a.artistName, is_producer: false, aliases: [], links: a.artistLinkUrl ? { apple: a.artistLinkUrl.split('?')[0] } : {}, ext: { apple_id: a.artistId, quick_at: now() } };
+    const row = { id: uid(), name: a.name, is_producer: false, aliases: [], image_url: a.picture_xl ?? null, links: a.link ? { deezer: a.link } : {}, ext: { deezer_id: a.id, quick_at: now() } };
     await db.insert('artists', [row]); const list = await toCheckOut(db, 'Artists', 'artist', row.id).catch(() => null);
     return { ok: true, message: `Added ${row.name} to your artists${list ? ` and ${list.name}` : ''}`, path: `/artist/${row.id}`, undo: { drop: { ...(list ? { list_items: [list.id] } : {}), artists: [row.id] } } };
   }
