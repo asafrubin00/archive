@@ -38,6 +38,13 @@ Without Supabase configured, the app runs in browser-only mode (IndexedDB). That
 4. Optional: `SOUNDCLOUD_CLIENT_ID` and `SOUNDCLOUD_CLIENT_SECRET` (an app from soundcloud.com/you/apps) for SoundCloud search. Pasted SoundCloud links work without them.
 5. Sign in, go to **Import & settings**, upload the spreadsheet, then run **Link artists** and **Link releases**.
 
+## Backups
+
+`api/backup.ts` runs every night at 03:30 UTC. It saves every table to the private `backups` folder in Supabase (30 kept), then adds a second copy to a private Google Cloud Storage bucket, with any new images. The live project can add and read files there but not change or delete them. Google removes data copies after 120 days; images stay.
+
+- Settings: `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, and for the second copy `BACKUP_BUCKET` and `BACKUP_IDENTITY` (neither is a secret). No Google key exists.
+- To restore: `gcloud storage cp -r gs://BUCKET/images .` for images, and the newest `data/archive-….json.gz` for the tables (`tables` holds one list of rows per table).
+
 ## Local dev
 
 ```
