@@ -1,8 +1,9 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { copyOffsite } from './_offsite.js';
 
 /*
  * Nightly backup (Vercel cron, see vercel.json): every table (music, books, movies, TV and games), saved as one gzipped JSON file to the
- * private "backups" folder in Supabase Storage. Keeps the last 30.
+ * private "backups" folder in Supabase Storage. Keeps the last 30. Then a second copy, with the images, goes to Google (see _offsite.ts).
  * Env (Vercel → Settings → Environment Variables): VITE_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET.
  */
 const TABLES = ['artists', 'releases', 'tracks', 'credits', 'annotations', 'critic_scores', 'lists', 'list_items', 'concerts', 'labels', 'release_labels', 'artist_labels',
@@ -47,5 +48,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const old = names.slice(0, Math.max(0, names.length - KEEP));
   if (old.length) await fetch(`${url}/storage/v1/object/backups`, { method: 'DELETE', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: old }) });
 
-  res.status(200).json({ saved: name, bytes: gz.length, rows: Object.fromEntries(Object.entries(data).map(([t, r]) => [t, r.length])), kept: Math.min(names.length, KEEP) });
+  const done = { saved: name, bytes: gz.length, rows: Object.fromEntries(Object.entries(data).map(([t, r]) => [t, r.length])), kept: Math.min(names.length, KEEP) };
+  const { BACKUP_BUCKET: bucket, BACKUP_IDENTITY: identity } = env;
+  if (!bucket || !identity) return res.status(200).json({ ...done, offsite: 'not set up' });
+  try {
+    const oidc = req.headers['x-vercel-oidc-token'];
+    res.status(200).json({ ...done, offsite: await copyOffsite({ url, h, gz, bucket, identity, oidc: Array.isArray(oidc) ? oidc[0] : oidc }) });
+  } catch (e) {
+    console.error('Second backup copy failed:', (e as Error).message);
+    res.status(502).json({ ...done, offsite: (e as Error).message });
+  }
 }
