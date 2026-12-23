@@ -27,6 +27,15 @@ const SOURCES: Record<string, (path: string, qs: URLSearchParams, env: Env) => {
   wikidata: (p, qs) => ({ url: `https://www.wikidata.org/${p}?${qs}`, headers: { 'User-Agent': UA } }),
   scoembed: (_p, qs) => { qs.set('format', 'json'); return { url: `https://soundcloud.com/oembed?${qs}` }; },
   soundcloud: () => 'handled separately',
+  // Films and TV. Only looking things up; accepts either kind of key TMDB gives you (the long token or the short API key)
+  tmdb: (p, qs, env) => {
+    if (!/^3\/(search\/(movie|tv|person)|(movie|tv|person|collection)\/\d+(\/[a-z0-9_/]+)?)$/.test(p)) return 'bad path';
+    const key = env.TMDB_TOKEN?.trim(); if (!key) return 'TMDB key not set (TMDB_TOKEN)';
+    if (key.startsWith('eyJ')) return { url: `https://api.themoviedb.org/${p}?${qs}`, headers: { Authorization: `Bearer ${key}` } };
+    qs.set('api_key', key); return { url: `https://api.themoviedb.org/${p}?${qs}` };
+  },
+  steam: (p, qs) => (/^api\/(storesearch|appdetails)$/.test(p) ? { url: `https://store.steampowered.com/${p}?${qs}` } : 'bad path'),
+  igdb: () => 'handled separately',
   caa: (p) => ({ url: `https://coverartarchive.org/${p}`, headers: { 'User-Agent': UA } }),
 };
 
@@ -44,6 +53,31 @@ async function soundcloudToken(env: Env): Promise<string | null> {
   const j = await r.json() as { access_token: string; expires_in?: number };
   scToken = { token: j.access_token, exp: Date.now() + Math.max(60, (j.expires_in ?? 3600) - 120) * 1000 };
   return scToken.token;
+}
+
+// IGDB (games) signs in through Twitch: app credentials → token that lasts weeks, cached per server instance.
+let igdbToken: { token: string; exp: number } | null = null;
+async function igdb(path: string, qs: URLSearchParams, env: Env): Promise<{ status: number; body: string }> {
+  const id = env.TWITCH_CLIENT_ID?.trim(), secret = env.TWITCH_CLIENT_SECRET?.trim();
+  if (!id || !secret) return { status: 501, body: JSON.stringify({ error: 'IGDB not set up (TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET)' }) };
+  // The query is built here, never taken from the browser: a search, or a list of ids
+  const fields = 'fields name,slug,first_release_date,summary,cover.image_id,genres.name,platforms.abbreviation,franchises.name,collections.name,involved_companies.developer,involved_companies.company.name,websites.url;';
+  let body: string;
+  if (path === 'search') body = `search "${(qs.get('q') ?? '').replace(/["\\;\n]/g, ' ').slice(0, 100)}"; ${fields} limit 12;`;
+  else if (path === 'games') {
+    const ids = (qs.get('ids') ?? '').split(',').filter((x) => /^\d+$/.test(x)).slice(0, 100);
+    if (!ids.length) return { status: 400, body: JSON.stringify({ error: 'No ids' }) };
+    body = `${fields} where id = (${ids.join(',')}); limit 100;`;
+  } else return { status: 400, body: JSON.stringify({ error: 'Bad path' }) };
+  if (!igdbToken || igdbToken.exp < Date.now()) {
+    const r = await fetch('https://id.twitch.tv/oauth2/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: id, client_secret: secret, grant_type: 'client_credentials' }) });
+    if (!r.ok) throw new Error(`Twitch sign-in failed (${r.status})`);
+    const j = await r.json() as { access_token: string; expires_in: number };
+    igdbToken = { token: j.access_token, exp: Date.now() + Math.max(60, j.expires_in - 3600) * 1000 };
+  }
+  const r = await fetch('https://api.igdb.com/v4/games', { method: 'POST', headers: { 'Client-ID': id, Authorization: `Bearer ${igdbToken.token}`, Accept: 'application/json' }, body });
+  if (r.status === 401) igdbToken = null;
+  return { status: r.status, body: await r.text() };
 }
 
 const verified = new Map<string, number>();
@@ -66,6 +100,11 @@ export async function proxy(rawQuery: string, authHeader: string | undefined, en
   const qs = new URLSearchParams(rawQuery);
   const src = qs.get('src') ?? ''; const path = (qs.get('path') ?? '').replace(/^\/+/, '');
   qs.delete('src'); qs.delete('path');
+  // Which optional keys are set (never the keys themselves), so the app can say what's missing
+  if (src === 'media') {
+    if (!(await authorised(authHeader, env))) return { status: 401, body: JSON.stringify({ error: 'Sign in first' }), type: 'application/json' };
+    return { status: 200, body: JSON.stringify({ tmdb: !!env.TMDB_TOKEN, igdb: !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET) }), type: 'application/json' };
+  }
   const make = SOURCES[src];
   if (!make) return { status: 400, body: JSON.stringify({ error: `Unknown source "${src}"` }), type: 'application/json' };
   if (path.includes('..')) return { status: 400, body: JSON.stringify({ error: 'Bad path' }), type: 'application/json' };
@@ -78,6 +117,10 @@ export async function proxy(rawQuery: string, authHeader: string | undefined, en
       if (r.status === 401) scToken = null;
       return { status: r.status, body: await r.text(), type: 'application/json' };
     } catch (e) { return { status: 502, body: JSON.stringify({ error: (e as Error).message }), type: 'application/json' }; }
+  }
+  if (src === 'igdb') {
+    try { return { ...(await igdb(path, qs, env)), type: 'application/json' }; }
+    catch (e) { return { status: 502, body: JSON.stringify({ error: (e as Error).message }), type: 'application/json' }; }
   }
   const target = make(path, qs, env);
   if (typeof target === 'string') return { status: 501, body: JSON.stringify({ error: target }), type: 'application/json' };

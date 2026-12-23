@@ -1,12 +1,15 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 /*
- * Nightly backup (Vercel cron, see vercel.json): every table, music and books, saved as one gzipped JSON file to the
+ * Nightly backup (Vercel cron, see vercel.json): every table (music, books, movies, TV and games), saved as one gzipped JSON file to the
  * private "backups" folder in Supabase Storage. Keeps the last 30.
  * Env (Vercel → Settings → Environment Variables): VITE_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, CRON_SECRET.
  */
 const TABLES = ['artists', 'releases', 'tracks', 'credits', 'annotations', 'critic_scores', 'lists', 'list_items', 'concerts', 'labels', 'release_labels', 'artist_labels',
-  'bk_books', 'bk_authors', 'bk_book_authors', 'bk_series', 'bk_tags', 'bk_book_tags', 'bk_lists', 'bk_list_items', 'bk_reading_state', 'bk_annotations', 'bk_fields', 'bk_settings', 'bk_cache'];
+  'bk_books', 'bk_authors', 'bk_book_authors', 'bk_series', 'bk_tags', 'bk_book_tags', 'bk_lists', 'bk_list_items', 'bk_reading_state', 'bk_annotations', 'bk_fields', 'bk_settings', 'bk_cache',
+  'md_items', 'md_log', 'md_lists', 'md_list_items'];
+/** Newer tables: left out, rather than stopping the whole backup, until their setup SQL has been run. */
+const OPTIONAL = new Set(['md_items', 'md_log', 'md_lists', 'md_list_items']);
 const KEEP = 30;
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -22,6 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const rows: unknown[] = [];
     for (let from = 0; ; from += 1000) {
       const r = await fetch(`${url}/rest/v1/${t}?select=*&order=id`, { headers: { ...h, Range: `${from}-${from + 999}` } });
+      if (r.status === 404 && OPTIONAL.has(t)) return;
       if (!r.ok) throw new Error(`Reading ${t}: ${r.status}`);
       const page = (await r.json()) as unknown[];
       rows.push(...page); if (page.length < 1000) break;

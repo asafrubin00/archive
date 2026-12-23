@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
  * start), click to tick, shift-click for a range, then act on them all from the bar along the bottom.
  * A page wraps its content in <SelectionProvider all={…}>; covers use <PickTile>, table rows <PickCell>.
  */
-export type ItemType = 'release' | 'track';
+export type ItemType = 'release' | 'track' | 'media';
 export interface Item { type: ItemType; id: string }
 export const itemKey = (it: Item) => `${it.type}:${it.id}`;
 
