@@ -5,7 +5,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 const UA = 'SavStanfield/0.1 ( https://github.com/asafrubin00/savstanfield )';
 
-type Env = Record<string, string | undefined>;
+export type Env = Record<string, string | undefined>;
 
 const SOURCES: Record<string, (path: string, qs: URLSearchParams, env: Env) => { url: string; headers?: Record<string, string> } | string> = {
   itunes: (p, qs) => {
@@ -29,11 +29,12 @@ const SOURCES: Record<string, (path: string, qs: URLSearchParams, env: Env) => {
   soundcloud: () => 'handled separately',
   // Films and TV. Only looking things up; accepts either kind of key TMDB gives you (the long token or the short API key)
   tmdb: (p, qs, env) => {
-    if (!/^3\/(search\/(movie|tv|person)|(movie|tv|person|collection)\/\d+(\/[a-z0-9_/]+)?)$/.test(p)) return 'bad path';
+    if (!/^3\/(search\/(movie|tv|person|multi)|(movie|tv|person|collection)\/\d+(\/[a-z0-9_/]+)?)$/.test(p)) return 'bad path';
     const key = env.TMDB_TOKEN?.trim(); if (!key) return 'TMDB key not set (TMDB_TOKEN)';
     if (key.startsWith('eyJ')) return { url: `https://api.themoviedb.org/${p}?${qs}`, headers: { Authorization: `Bearer ${key}` } };
     qs.set('api_key', key); return { url: `https://api.themoviedb.org/${p}?${qs}` };
   },
+  openlibrary: (p, qs) => (/^(search\.json|works\/OL\d+W\.json)$/.test(p) ? { url: `https://openlibrary.org/${p}?${qs}`, headers: { 'User-Agent': UA } } : 'bad path'),
   steam: (p, qs) => (/^api\/(storesearch|appdetails)$/.test(p) ? { url: `https://store.steampowered.com/${p}?${qs}` } : 'bad path'),
   igdb: () => 'handled separately',
   caa: (p) => ({ url: `https://coverartarchive.org/${p}`, headers: { 'User-Agent': UA } }),
@@ -105,8 +106,7 @@ export async function proxy(rawQuery: string, authHeader: string | undefined, en
     if (!(await authorised(authHeader, env))) return { status: 401, body: JSON.stringify({ error: 'Sign in first' }), type: 'application/json' };
     return { status: 200, body: JSON.stringify({ tmdb: !!env.TMDB_TOKEN, igdb: !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET) }), type: 'application/json' };
   }
-  const make = SOURCES[src];
-  if (!make) return { status: 400, body: JSON.stringify({ error: `Unknown source "${src}"` }), type: 'application/json' };
+  if (!SOURCES[src]) return { status: 400, body: JSON.stringify({ error: `Unknown source "${src}"` }), type: 'application/json' };
   if (path.includes('..')) return { status: 400, body: JSON.stringify({ error: 'Bad path' }), type: 'application/json' };
   if (!(await authorised(authHeader, env))) return { status: 401, body: JSON.stringify({ error: 'Sign in first' }), type: 'application/json' };
   if (src === 'soundcloud') {
@@ -118,11 +118,16 @@ export async function proxy(rawQuery: string, authHeader: string | undefined, en
       return { status: r.status, body: await r.text(), type: 'application/json' };
     } catch (e) { return { status: 502, body: JSON.stringify({ error: (e as Error).message }), type: 'application/json' }; }
   }
+  return callSource(src, path, qs, env);
+}
+
+/** Calls one source with our keys. Only after the caller has been checked: used by proxy() above and by quick add. */
+export async function callSource(src: string, path: string, qs: URLSearchParams, env: Env): Promise<{ status: number; body: string; type: string }> {
   if (src === 'igdb') {
     try { return { ...(await igdb(path, qs, env)), type: 'application/json' }; }
     catch (e) { return { status: 502, body: JSON.stringify({ error: (e as Error).message }), type: 'application/json' }; }
   }
-  const target = make(path, qs, env);
+  const target = SOURCES[src]?.(path, qs, env) ?? `Unknown source "${src}"`;
   if (typeof target === 'string') return { status: 501, body: JSON.stringify({ error: target }), type: 'application/json' };
   try {
     const r = await fetch(target.url, { headers: { Accept: 'application/json', ...target.headers } });

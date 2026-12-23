@@ -30,6 +30,7 @@ import { MediaProvider } from './media/store';
 import { KIND_LIST, KINDS, kindFromPath } from './media/types';
 
 const MediaSection = lazy(() => import('./media/Section'));
+const Quick = lazy(() => import('./pages/Quick'));
 
 function GlobalSearch() {
   const { data, ix } = useStore();
@@ -121,6 +122,14 @@ function Shell() {
       findMembers: (a) => fetchMembers(ix, a),
     });
   }, [ix, upsert, setReleaseLabels, saveTracksQuiet, replaceTracklist, refreshLabels]);
+  // Added from outside the app (api/quick.ts): get the same links, photos and covers as anything added in it
+  const picked = useRef(new Set<string>());
+  useEffect(() => {
+    const todo = (rows: { id: string; ext: Record<string, unknown> }[]) => rows.filter((r) => r.ext.quick_at && !r.ext.linked_at && !picked.current.has(r.id)).map((r) => { picked.current.add(r.id); return r.id; });
+    const releases = todo(data.releases), artists = todo(data.artists);
+    if (releases.length) linkQueue.add('release', releases);
+    if (artists.length) linkQueue.add('artist', artists);
+  }, [data.releases, data.artists]);
   const playerOpen = usePlayer().ids.length > 0;
   const producers = useMemo(() => data.artists.filter((a) => a.is_producer).length, [data.artists]);
   const artistsShown = useMemo(() => data.artists.filter((a) => shownInArtists(ix, a)).length, [data.artists, ix]);
@@ -237,5 +246,7 @@ export default function App() {
   }, []);
   if (session === 'unknown') return null;
   if (session === 'out') return <SignIn />;
+  // The small add window: doesn't load the library, so it opens fast
+  if (window.location.pathname === '/quick') return <Suspense fallback={null}><Quick /></Suspense>;
   return <BrowserRouter><StoreProvider><MediaProvider><Shell /></MediaProvider></StoreProvider></BrowserRouter>;
 }

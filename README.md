@@ -45,6 +45,13 @@ Without Supabase configured, the app runs in browser-only mode (IndexedDB). That
 - Settings: `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, and for the second copy `BACKUP_BUCKET` and `BACKUP_IDENTITY` (neither is a secret). No Google key exists.
 - To restore: `gcloud storage cp -r gs://BUCKET/images .` for images, and the newest `data/archive-….json.gz` for the tables (`tables` holds one list of rows per table).
 
+## Add from anywhere
+
+`/api/quick` searches music, books, movies, TV and games at once and adds what you pick: music to the library (and to "Albums to check out" or "Artists to check out" if you have those lists), films and shows to the Watchlist, games to the Wishlist, books as unread.
+
+- **Chrome**: the Desk Watchlist extension opens any address you list on its Options page at `/quick`. Add your Archive's address there.
+- **iPhone, iPad, Mac**: a shortcut that sends a code instead of a sign-in. Run `supabase/007-quick.sql` once. Codes can only search and add; the database keeps a fingerprint of each, and deleting its row in `quick_codes` switches it off.
+
 ## Local dev
 
 ```
