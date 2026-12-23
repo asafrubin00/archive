@@ -48,6 +48,8 @@ export function readQuery(raw: string): { text: string; title: string; by: strin
   const y = s.match(/[\s,]*[([]?\b(1[89]\d\d|20\d\d)[)\]]\s*$/); const year = y ? Number(y[1]) : null;
   if (y) s = s.slice(0, y.index).trim();
   s = s.replace(/^[\s.,;:!?–—-]+|[\s,;:–—-]+$/g, '').replace(/(?<=\w{3})\.$/, '');
+  // "the new album from Griselda" is about Griselda
+  s = s.replace(/^(?:the |an? |his |her |their )?(?:new |latest |debut |upcoming |first |second )*(?:album|mixtape|ep|song|single|film|movie|book|novel|memoir|game|show|series),? (?:called|titled|from|by) (?=\S)/i, '');
   const m = s.match(/^(.{2,}?)\s+by\s+(.{2,})$/i);
   return { text: m ? `${m[1]} ${m[2]}` : s, title: m ? m[1] : s, by: m ? m[2] : '', year };
 }

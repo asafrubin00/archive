@@ -14,7 +14,6 @@ const SONG = { id: 200, title: 'Clocking In', rank: 700000, artist: ARTIST, albu
 const FILM = { id: 1, media_type: 'movie', title: 'Night Shift', release_date: '1982-07-30', vote_count: 900, poster_path: '/p.jpg' };
 const BOOK = { key: '/works/OL5W', title: 'Night Shift', author_name: ['Stephen King'], author_key: ['OL1A'], first_publish_year: 1978, edition_count: 90, language: ['eng'], cover_i: 7 };
 function site(u: URL): unknown {
-  const p = u.searchParams;
   if (u.host === 'api.deezer.com') {
     const [a, b] = u.pathname.slice(1).split('/');
     if (a === 'search') return { data: { artist: [ARTIST], album: [ALBUM, { ...ALBUM, id: 101, title: 'Night Shift (Clean)' }], track: [SONG] }[b] };
@@ -66,6 +65,7 @@ describe('reading what was highlighted', () => {
     expect(readQuery('  Schindler’s\n List, ')).toMatchObject({ text: 'Schindler’s List', year: null });
     expect(readQuery('Mr. & Mrs. Smith').text).toBe('Mr. & Mrs. Smith');
   });
+  it('drops the words around a name', () => { expect(readQuery('the new album from Griselda').text).toBe('Griselda'); expect(readQuery('The Book Thief').text).toBe('The Book Thief'); });
   it('keeps titles that are a year', () => { expect(readQuery('1984').text).toBe('1984'); });
   it('knows what some sites are about', () => { expect(sectionOf('https://letterboxd.com/film/heat/')).toBe('movie'); expect(sectionOf('https://www.albumoftheyear.org/x')).toBe('music'); expect(sectionOf('https://www.ft.com')).toBeUndefined(); expect(sectionOf('nonsense')).toBeUndefined(); });
   it('makes patterns the database can take', () => { expect(pattern('Beyoncé')).toBe('beyonc*'); expect(pattern('a,b(c)"')).toBe('a*b*c*'); expect(pattern('君の名は')).toBeNull(); });
