@@ -55,7 +55,7 @@ beforeEach(() => {
 });
 afterEach(() => { expect(ownerless).toEqual([]); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-const find = async (q: string, u = '') => (await quick('GET', new URLSearchParams({ q, u }), null, 'Bearer signed-in', ENV)).json as { results: { key: string; label: string; have?: string }[]; failed: string[] };
+const find = async (q: string, u = '') => (await quick('GET', new URLSearchParams({ q, u }), null, 'Bearer signed-in', ENV)).json as { results: { key: string; label: string; have?: string }[]; failed: string[]; menu: string[] };
 const put = async (key: unknown, auth = 'Bearer signed-in') => { const r = await quick('POST', new URLSearchParams(), { key }, auth, ENV); return { status: r.status, ...(r.json as { message?: string; already?: boolean; error?: string }) }; };
 
 describe('reading what was highlighted', () => {
@@ -80,6 +80,7 @@ describe('reading what was highlighted', () => {
 describe('quick add', () => {
   it('finds every kind, once each, and puts the page’s own kind first', async () => {
     const r = await find('Night Shift'); const keys = r.results.map((x) => x.key);
+    expect(r.menu).toEqual([...r.results.map((x) => x.label), '✎ Search for something else']); expect(new Set(r.menu).size).toBe(r.menu.length);
     expect(keys).toEqual(expect.arrayContaining(['album:100', 'movie:1', 'book:OL5W'])); expect(keys.some((k) => k.startsWith('mb:'))).toBe(false);
     expect((await find('Night Shift', 'https://www.goodreads.com/book/1')).results[0].key).toBe('book:OL5W');
     expect((await find('Night Shift', 'https://letterboxd.com/film/x')).results[0].key).toBe('movie:1');

@@ -202,9 +202,12 @@ const writtenBy = (people: Map<string, string[]>, by: string[]) => (r: Row) => {
 
 const statusName = (s: unknown, none = 'in your Archive') => (s ? String(s) : none);
 
+/** The last line of the shortcut's menu, which it knows by these exact words. */
+const AGAIN = '✎ Search for something else';
+export interface Found { query: string; results: Hit[]; failed: string[]; /** The shortcut shows these lines */ menu: string[] }
 const LIMIT = 12, PER_TYPE = 3;
-export async function search(raw: string, db: Db, env: Env, url?: string): Promise<{ query: string; results: Hit[]; failed: string[] }> {
-  const q = readQuery(raw); const about = sectionOf(url); if (!norm(q.text) && !q.text) return { query: '', results: [], failed: [] };
+export async function search(raw: string, db: Db, env: Env, url?: string): Promise<Found> {
+  const q = readQuery(raw); const about = sectionOf(url); if (!norm(q.text) && !q.text) return { query: '', results: [], failed: [], menu: [AGAIN] };
   const failed: string[] = [];
   const found = (await Promise.all(SOURCES.map((s) => s.find(q, env).catch((e) => { console.error(`Quick add, ${s.name}:`, (e as Error).message); failed.push(s.name); return [] as Raw[]; })))).flat();
   // An album on both sites is one result: the one with a cover
@@ -234,7 +237,7 @@ export async function search(raw: string, db: Db, env: Env, url?: string): Promi
   // The shortcut's menu goes by the words, so no two lines may be the same
   const used = new Map<string, number>();
   for (const r of results) { const n = (used.get(r.label) ?? 0) + 1; used.set(r.label, n); if (n > 1) r.label += ` #${n}`; }
-  return { query: q.text, results, failed };
+  return { query: q.text, results, failed, menu: [...results.map((r) => r.label), AGAIN] };
 }
 
 // ——— Adding ———
