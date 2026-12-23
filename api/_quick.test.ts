@@ -65,7 +65,7 @@ describe('reading what was highlighted', () => {
     expect(readQuery('  Schindler’s\n List, ')).toMatchObject({ text: 'Schindler’s List', year: null });
     expect(readQuery('Mr. & Mrs. Smith').text).toBe('Mr. & Mrs. Smith');
   });
-  it('drops the words around a name', () => { expect(readQuery('the new album from Griselda').text).toBe('Griselda'); expect(readQuery('The Book Thief').text).toBe('The Book Thief'); });
+  it('drops the words around a name', () => { expect(readQuery('the new album from Griselda').text).toBe('Griselda'); expect(readQuery('Griselda’s new album').text).toBe('Griselda'); expect(readQuery("The Weeknd's latest single").text).toBe('The Weeknd'); expect(readQuery("Schindler's List").text).toBe("Schindler's List"); expect(readQuery('The Book Thief').text).toBe('The Book Thief'); });
   it('keeps titles that are a year', () => { expect(readQuery('1984').text).toBe('1984'); });
   it('knows what some sites are about', () => { expect(sectionOf('https://letterboxd.com/film/heat/')).toBe('movie'); expect(sectionOf('https://www.albumoftheyear.org/x')).toBe('music'); expect(sectionOf('https://www.ft.com')).toBeUndefined(); expect(sectionOf('nonsense')).toBeUndefined(); });
   it('makes patterns the database can take', () => { expect(pattern('Beyoncé')).toBe('beyonc*'); expect(pattern('a,b(c)"')).toBe('a*b*c*'); expect(pattern('君の名は')).toBeNull(); });

@@ -50,6 +50,8 @@ export function readQuery(raw: string): { text: string; title: string; by: strin
   s = s.replace(/^[\s.,;:!?–—-]+|[\s,;:–—-]+$/g, '').replace(/(?<=\w{3})\.$/, '');
   // "the new album from Griselda" is about Griselda
   s = s.replace(/^(?:the |an? |his |her |their )?(?:new |latest |debut |upcoming |first |second )*(?:album|mixtape|ep|song|single|film|movie|book|novel|memoir|game|show|series),? (?:called|titled|from|by) (?=\S)/i, '');
+  // "Griselda's new album" too, but not "Schindler's List"
+  s = s.replace(/^(.{2,}?)['’]s? (?:new|latest|debut|upcoming|first|second|next|last) (?:album|mixtape|ep|song|single|film|movie|book|novel|memoir|game|show|series)$/i, '$1');
   const m = s.match(/^(.{2,}?)\s+by\s+(.{2,})$/i);
   return { text: m ? `${m[1]} ${m[2]}` : s, title: m ? m[1] : s, by: m ? m[2] : '', year };
 }
