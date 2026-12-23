@@ -11,6 +11,7 @@ import type { List, Release, Track } from '../lib/types';
 import { now, uid } from '../lib/util';
 import { mergeReleases, mergeTracks } from '../lib/merge';
 
+type MusicItem = Item & { type: 'release' | 'track' };
 type Action = '' | 'type' | 'artist' | 'when' | 'label' | 'fav' | 'unfav' | 'links' | 'tracks' | 'delete'
   | 'feat-add' | 'feat-remove' | 'prod-add' | 'prod-remove' | 'track-artist' | 'merge';
 const RELEASE_ACTIONS: [Action, string][] = [
@@ -38,7 +39,7 @@ export default function BulkBar() {
   const [picking, setPicking] = useState(false);
   if (!s?.selecting) return null;
 
-  const items = s.items;
+  const items = s.items.filter((x): x is MusicItem => x.type !== 'media');
   const relIds = items.filter((x) => x.type === 'release').map((x) => x.id);
   const trackIds = items.filter((x) => x.type === 'track').map((x) => x.id);
   const n = items.length;
@@ -165,7 +166,7 @@ export default function BulkBar() {
  * Pick a list or playlist (searchable, newest-used first) or make a new one. Albums go in as albums; into a playlist,
  * an album adds its songs. Anything already there is skipped. Undo takes them all back out.
  */
-function ListPicker({ items, onDone }: { items: Item[]; onDone: () => void }) {
+function ListPicker({ items, onDone }: { items: MusicItem[]; onDone: () => void }) {
   const st = useStore();
   const live = useRef(st); live.current = st;
   const [q, setQ] = useState('');
@@ -182,7 +183,7 @@ function ListPicker({ items, onDone }: { items: Item[]; onDone: () => void }) {
 
   async function addTo(list: List) {
     onDone();
-    let entries: Item[] = items;
+    let entries = items;
     if (list.kind === 'playlist' || songsOnly(list, st.ix)) {
       // A list of only songs stays that way: an album brings its tracklist
       const relIds = items.filter((x) => x.type === 'release').map((x) => x.id);

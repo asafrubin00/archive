@@ -4,7 +4,7 @@ import TidyArtists from './pages/TidyArtists';
 import { NavButtons, useScrollMemory } from './lib/nav';
 import { CriticAutoRefresh } from './components/Critics';
 import { seedAppleArtist } from './lib/sources';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Cover } from './components/ui';
 import Player from './components/Player';
@@ -25,6 +25,11 @@ import LabelPage, { Labels } from './pages/Labels';
 import Settings from './pages/Settings';
 import TrackPage from './pages/TrackPage';
 import { BackupButton } from './components/BackupButton';
+import { FillStatus, MediaNav, MediaSearch } from './media/Nav';
+import { MediaProvider } from './media/store';
+import { KIND_LIST, KINDS, kindFromPath } from './media/types';
+
+const MediaSection = lazy(() => import('./media/Section'));
 
 function GlobalSearch() {
   const { data, ix } = useStore();
@@ -103,6 +108,7 @@ function Shell() {
   const { data, ix, loading, error, toast, toastAction, say, upsert, setReleaseLabels, saveTracksQuiet, replaceTracklist, refreshLabels } = useStore();
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
+  const media = kindFromPath(loc.pathname);
   useEffect(() => { setMenu(false); }, [loc.pathname]);
   useScrollMemory();
   useEffect(() => { for (const a of data.artists) seedAppleArtist(a.name, a.links.apple, a.ext.apple_id as number | undefined); }, [data.artists]);
@@ -128,14 +134,14 @@ function Shell() {
     <div className="shell">
       <aside className={`sidebar${menu ? ' open' : ''}`}>
         <Link to="/library" className="brand" aria-label="Archive"><img src="/logo.svg" alt="" /><span className="brand-name">Archive</span></Link>
-        <div className="sections"><a className="on" href="/library">Music</a><a href="https://archives-sand.vercel.app" title="Moving in soon">Books</a><span title="Coming soon">Movies</span><span title="Coming soon">TV</span><span title="Coming soon">Games</span></div>
-        <nav className="nav">
+        <div className="sections"><Link className={media ? undefined : 'on'} to="/library">Music</Link><a href="https://archives-sand.vercel.app" title="Moving in soon">Books</a>{KIND_LIST.map((k) => <Link key={k} className={media === k ? 'on' : undefined} to={KINDS[k].path}>{KINDS[k].label}</Link>)}</div>
+        {media ? <MediaNav kind={media} /> : <nav className="nav">
           {nav.map(([to, label, n]) => <NavLink key={to} to={to} end={to === '/'}>{label}{n !== null && <span className="count">{n.toLocaleString()}</span>}</NavLink>)}
           <div className="nav-sep" />
           <NavLink to="/find">Find &amp; add music</NavLink>
           <NavLink to="/review">Review matches{toReview > 0 && <span className="count">{toReview.toLocaleString()}</span>}</NavLink>
           <NavLink to="/settings">Import &amp; settings</NavLink>
-        </nav>
+        </nav>}
         <div className="spacer" />
         <BackupButton />
         <div className="small muted" style={{ padding: '0 8px' }}>{mode === 'local' ? 'Saved in this browser only' : 'Synced to your account'}</div>
@@ -144,13 +150,13 @@ function Shell() {
         <header className="topbar">
           <button className="btn menu-btn" onClick={() => setMenu(true)} aria-label="Open menu">Menu</button>
           <NavButtons /><CriticAutoRefresh />
-          <GlobalSearch />
+          {media ? <MediaSearch kind={media} /> : <GlobalSearch />}
           <span className="spacer" />
-          <QueueStatus />
+          {media && <FillStatus kind={media} />}<QueueStatus />
         </header>
         <main className="page" style={playerOpen ? { paddingBottom: 260 } : undefined}>
-          {(missingTables.size > 0 || missingColumns.size > 0) && <div className="panel" style={{ marginBottom: 20, borderColor: 'var(--accent)' }}>One-time setup: the database needs a small update. In Supabase, open the SQL Editor, paste in {missingTables.size > 0 && <code>supabase/002-labels.sql</code>}{missingTables.size > 0 && missingColumns.size > 0 && ' and then '}{[...new Set([...missingColumns].map((c) => (c === 'lists.kind' ? 'supabase/003-playlists.sql' : 'supabase/005-list-order.sql')))].map((f, i) => <span key={f}>{i ? ' and ' : ''}<code>{f}</code></span>)} from the repo, click Run, then reload this page.</div>}
-          {loading ? <div className="muted">Loading your library…</div> : error ? <div className="empty">Couldn't load your library: {error}</div> : (
+          {!media && (missingTables.size > 0 || missingColumns.size > 0) && <div className="panel" style={{ marginBottom: 20, borderColor: 'var(--accent)' }}>One-time setup: the database needs a small update. In Supabase, open the SQL Editor, paste in {missingTables.size > 0 && <code>supabase/002-labels.sql</code>}{missingTables.size > 0 && missingColumns.size > 0 && ' and then '}{[...new Set([...missingColumns].map((c) => (c === 'lists.kind' ? 'supabase/003-playlists.sql' : 'supabase/005-list-order.sql')))].map((f, i) => <span key={f}>{i ? ' and ' : ''}<code>{f}</code></span>)} from the repo, click Run, then reload this page.</div>}
+          {media ? <Suspense fallback={<div className="muted">Loading…</div>}><MediaSection kind={media} /></Suspense> : loading ? <div className="muted">Loading your library…</div> : error ? <div className="empty">Couldn't load your library: {error}</div> : (
             <Routes>
               <Route path="/" element={<Navigate to="/library" replace />} />
               <Route path="/library" element={<Library />} />
@@ -231,5 +237,5 @@ export default function App() {
   }, []);
   if (session === 'unknown') return null;
   if (session === 'out') return <SignIn />;
-  return <BrowserRouter><StoreProvider><Shell /></StoreProvider></BrowserRouter>;
+  return <BrowserRouter><StoreProvider><MediaProvider><Shell /></MediaProvider></StoreProvider></BrowserRouter>;
 }

@@ -1,8 +1,9 @@
 import { createStore, get, set } from 'idb-keyval';
 import { adapter, supabase } from './db';
 import type { DataSet } from './types';
+import { mediaAdapter } from '../media/db';
 
-// Backups: one file with everything (music and books). In Chrome on a computer it saves straight into a folder you
+// Backups: one file with everything (music, books, movies, TV and games). In Chrome on a computer it saves straight into a folder you
 // pick once; elsewhere it downloads as usual. A separate copy is also saved to the cloud every night (api/backup.ts).
 
 export const BOOK_TABLES = ['bk_books', 'bk_authors', 'bk_book_authors', 'bk_series', 'bk_tags', 'bk_book_tags', 'bk_lists', 'bk_list_items',
@@ -36,8 +37,8 @@ async function bookTables() {
 }
 
 export async function buildBackup(data: DataSet): Promise<Blob> {
-  const [tracks, books] = await Promise.all([adapter.allTracks().catch(() => data.tracks), bookTables()]);
-  return new Blob([JSON.stringify({ app: 'archive', version: 2, exported: new Date().toISOString(), data: { ...data, tracks }, books })], { type: 'application/json' });
+  const [tracks, books, media] = await Promise.all([adapter.allTracks().catch(() => data.tracks), bookTables(), mediaAdapter.loadAll()]);
+  return new Blob([JSON.stringify({ app: 'archive', version: 2, exported: new Date().toISOString(), data: { ...data, tracks }, books, media })], { type: 'application/json' });
 }
 
 export async function chooseFolder(): Promise<string | null> {
