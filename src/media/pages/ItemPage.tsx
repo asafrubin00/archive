@@ -72,7 +72,7 @@ function Episodes({ i }: { i: MediaItem }) {
   if (!seasons.length) return at ? <><h2 className="h-sec">Episodes</h2><p className="muted">Up to {fmtAt(at.s, at.e)}. Episode ticks appear once this show's details are filled in.</p></> : null;
   return (
     <><h2 className="h-sec">Episodes <span className="muted num">{c.seen} of {c.total}</span></h2>
-      {i.ext.at && at && <p className="small muted" style={{ marginTop: 0 }}>You're at {fmtAt(at.s, at.e)}, but the seasons are numbered differently here, so nothing is ticked yet.</p>}
+      {i.ext.at && at && c.seen === 0 && <p className="small muted" style={{ marginTop: 0 }}>You're at {fmtAt(at.s, at.e)}, but the seasons are numbered differently here, so nothing is ticked yet.</p>}
       {seasons.map((s) => { const seen = i.progress[s.n] ?? []; const isOpen = open === s.n; return (
         <div key={s.n} className="season">
           <div className="season-head"><button type="button" className="sec-toggle" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : s.n)}><span className="caret">{isOpen ? '▾' : '▸'}</span><strong>{s.n === 0 ? 'Specials' : `Season ${s.n}`}</strong><span className="muted num small">{s.year}</span></button>
@@ -113,7 +113,7 @@ function LogForm({ i, again, onClose }: { i: MediaItem; again: boolean; onClose:
 function MatchDialog({ i, onClose }: { i: MediaItem; onClose: () => void }) {
   const { saveItem } = useMedia(); const { say } = useStore(); const [q, setQ] = useState(i.title); const [hits, setHits] = useState<Found[] | null>(null); const [busy, setBusy] = useState(''); const [err, setErr] = useState('');
   const go = async (t: string) => { setErr(''); setHits(null); try { setHits(await search(i.kind, t)); } catch (e) { setErr((e as Error).message); } };
-  useEffect(() => { void go(i.title); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { void go(i.title); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const sure = hits && certain(hits, i.title, i.year);
   const use = async (h: Found) => {
     setBusy(h.key);
