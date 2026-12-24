@@ -13,6 +13,7 @@ import { autoLinkArtist } from '../lib/enrich';
 import { parseArtistCredit } from '../lib/importSheet';
 import { appleArtistAlbums, appleSearchArtists, mbArtistGroups, mbSearchArtists, type AppleAlbum, type MBGroup } from '../lib/sources';
 import { artistLabels, norm, shownInArtists, trackArtists, useStore } from '../lib/store';
+import { ReleaseTable, ViewSwitch } from '../components/ReleaseTable';
 import { useEdits } from '../lib/edits';
 import { ReleaseForm } from './ReleasePage';
 import { CreditSection, releaseRow, rowItem, trackRow, type CreditRow } from '../components/CreditTable';
@@ -100,6 +101,7 @@ function ArtistView({ id }: { id: string }) {
   const [photo, setPhoto] = useState(false);
   const [grouped, setGrouped] = usePref('artist.grouped', true);
   const [showCounts, setShowCounts] = usePref('artists.showCounts', false);
+  const [view, setView] = usePref<string>('artist.view', 'grid');
 
   const credits = useMemo(() => ix.creditsByArtist.get(id!) ?? [], [ix, id]);
   const { discog, deluxes, stanfield, produced, exec, appearances } = useMemo(() => {
@@ -127,7 +129,7 @@ function ArtistView({ id }: { id: string }) {
   const rt = (r: Release) => ix.ann.get(`release:${r.id}`)?.rating ?? 0;
   const sorter: Record<string, (x: Release, y: Release) => number> = {
     newest: (x, y) => day(y).localeCompare(day(x)), oldest: (x, y) => day(x).localeCompare(day(y)),
-    rating: (x, y) => rt(y) - rt(x) || day(y).localeCompare(day(x)), title: (x, y) => x.title.localeCompare(y.title),
+    rating: (x, y) => rt(y) - rt(x) || day(y).localeCompare(day(x)), title: (x, y) => x.title.localeCompare(y.title), type: (x, y) => x.type.localeCompare(y.type) || day(y).localeCompare(day(x)), artist: (x, y) => (x.artist_credit ?? '').localeCompare(y.artist_credit ?? '') || day(y).localeCompare(day(x)),
   };
   const inOrder = (rs: Release[]) => flip([...rs].sort(sorter[discSort] ?? sorter.newest), discRev, (r) => (discSort === 'rating' ? rt(r) > 0 : true));
   const sorted = inOrder(discog);
@@ -237,6 +239,7 @@ function ArtistView({ id }: { id: string }) {
         <button className={`btn${details ? ' on' : ''}`} aria-expanded={details} onClick={() => setDetails(!details)}>Details</button>
         {choices.length > 0 && <label className="row group-type"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> Group by type</label>}
         {choices.length > 0 && <TypePicker names={showCounts ? choices : choices.map((c) => ({ ...c, n: undefined }))} hidden={hidden.filter((h) => choices.some((c) => c.id === h))} onChange={setHidden} />}
+        {choices.length > 0 && <ViewSwitch value={view} onChange={setView} />}
         {details && <MoreMenu>
         <button className="btn" disabled={!!busy} onClick={quickLink}>Find links &amp; photo</button>
         <button className="btn" disabled={!discog.some((r) => !r.links.apple)} onClick={() => { linkQueue.add('release', discog.filter((r) => !r.links.apple || !r.artwork_url).map((r) => r.id)); say('Linking releases in the background'); }}>Link all releases</button>
@@ -268,7 +271,7 @@ function ArtistView({ id }: { id: string }) {
           <OldNotes type="artist" id={a.id} />
           {a.bio && <p style={{ marginTop: 0 }}>{bioOpen || a.bio.length < 420 ? a.bio : `${a.bio.slice(0, 420)}… `}{a.bio.length >= 420 && <button className="btn sm ghost" onClick={() => setBioOpen(!bioOpen)}>{bioOpen ? 'Less' : 'More'}</button>}</p>}
           {discog.length > 0 && <div className="row" style={{ marginTop: 8 }}>
-            <SortSelect value={discSort} onChange={(v) => { setDiscSort(v); setDiscRev(false); }} rev={discRev} onRev={setDiscRev} options={[['newest', 'Release date'], ['rating', 'Your rating'], ['title', 'Title A–Z']]} />
+            <SortSelect value={discSort} onChange={(v) => { setDiscSort(v); setDiscRev(false); }} rev={discRev} onRev={setDiscRev} options={[['newest', 'Release date'], ['rating', 'Your rating'], ['title', 'Title A–Z'], ...(discSort === 'type' ? [['type', 'Type A–Z'] as [string, string]] : []), ...(discSort === 'artist' ? [['artist', 'Artist A–Z'] as [string, string]] : [])]} />
             <label className="row"><input type="checkbox" checked={showCounts} onChange={(e) => setShowCounts(e.target.checked)} /> Show counts</label>
           </div>}
           </>}
@@ -280,7 +283,9 @@ function ArtistView({ id }: { id: string }) {
             <div className="artist-secs">{sections.map((s) => { const picks = s.covers?.map((r) => ({ type: 'release' as const, id: r.id })) ?? []; return (
               <SectionWrap key={s.id} id={s.id} name={s.name} ids={ids} drag={drag} onOrder={setOrder}>
                 {s.covers ? <GridSection name={s.name} count={showCounts ? s.covers.length : undefined} add={<Plus name={s.name} onClick={() => setAddTo({ id: s.id })} />}>
-                  <div className="grid tight">{s.covers.map((r, i) => <PickTile key={r.id} item={picks[i]} order={picks}><ReleaseTile r={r} showArtist={r.artist_credit !== a.name} /></PickTile>)}</div>
+                  {view === 'table' ? <ReleaseTable rows={s.covers} order={picks} artist={s.covers.some((r) => r.artist_credit !== a.name)} sort={{ newest: 'date-desc' }[discSort] ?? discSort} rev={discRev}
+                    onSort={(c) => { const k = c === 'date-desc' ? 'newest' : c; if (!(k in sorter)) return; setDiscRev(discSort === k && !discRev); setDiscSort(k); }} />
+                  : <div className="grid tight">{s.covers.map((r, i) => <PickTile key={r.id} item={picks[i]} order={picks}><ReleaseTile r={r} showArtist={r.artist_credit !== a.name} /></PickTile>)}</div>}
                 </GridSection> : s.list ? <CreditSection id={s.list.id} title={s.name} rows={s.list.rows} onOpen={s.list.onOpen} add={<Plus name={s.name} onClick={() => setAddTo({ id: s.id })} />} /> : s.node}
               </SectionWrap>); })}
               {empty.length > 0 && <select className="select bare muted sec-more" aria-label="Add to a section that's empty" value="" onChange={(e) => setAddTo({ id: e.target.value })}>

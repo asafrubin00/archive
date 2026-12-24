@@ -4,6 +4,7 @@ import { MultiSelect, SortSelect, usePref, flip } from '../components/controls';
 import BulkBar from '../components/BulkBar';
 import { PickTile, SelectButton, SelectionProvider } from '../components/Select';
 import { AddToList, OldNotes, PageKicker, Cover, fmtDate, LinkIcons, LinksEditor, Modal, MoreMenu, ReleaseTile } from '../components/ui';
+import { ReleaseTable, ViewSwitch } from '../components/ReleaseTable';
 import { linkQueue } from '../lib/queue';
 import { norm, useStore, type Index } from '../lib/store';
 import type { Label, Release } from '../lib/types';
@@ -65,13 +66,13 @@ export function Labels() {
       </div>
       {!rows.length ? <div className="empty">{data.labels.length ? 'No labels match.' : 'No labels yet. “Find labels” pulls them from Deezer, MusicBrainz and Apple Music for releases that are already linked — or add them by hand on any release.'}</div> : (
         view === 'table' ? (
-          <div className="table-wrap"><table className="table">
+          <div className="table-wrap"><table className="table fit">
             <thead><tr><th className="thumb" /><th style={{ cursor: 'pointer' }} onClick={() => sortBy('az')}>Label{arrow('az', true)}</th><th style={{ cursor: 'pointer' }} onClick={() => sortBy('recent')}>Latest release{arrow('recent', false)}</th>
               <th style={{ cursor: 'pointer', textAlign: 'right' }} onClick={() => sortBy('count')}>Releases{arrow('count', false)}</th></tr></thead>
             <tbody>{shownRows.map(({ l, n, last }) => (
-              <tr key={l.id}><td><Link to={`/label/${l.id}`}><Cover src={l.image_url} title={l.name} size={36} /></Link></td>
-                <td><Link to={`/label/${l.id}`} style={{ fontWeight: 600 }}>{l.name}</Link></td>
-                <td className="num muted small">{last ? fmtDate(last) : '—'}</td><td className="num" style={{ textAlign: 'right' }}>{n || ''}</td></tr>))}</tbody>
+              <tr key={l.id}><td className="thumb"><Link to={`/label/${l.id}`}><Cover src={l.image_url} title={l.name} size={36} /></Link></td>
+                <td className="main"><Link to={`/label/${l.id}`} style={{ fontWeight: 600 }}>{l.name}</Link></td>
+                <td className="num muted small">{last ? fmtDate(last) : '—'}</td><td className="num end" data-unit={n === 1 ? 'release' : 'releases'} style={{ textAlign: 'right' }}>{n || ''}</td></tr>))}</tbody>
           </table></div>
         ) : <div className="grid tight">{shownRows.map(({ l, n, last }) => (
           <div key={l.id} className="tile">
@@ -96,6 +97,7 @@ export default function LabelPage() {
   const [sort, setSort] = usePref('label.sort', 'newest');
   const [rev, setRev] = usePref('label.rev', false);
   const [types, setTypes] = useState<string[]>([]);
+  const [view, setView] = usePref<string>('label.view', 'grid');
   const { releases, roster } = useMemo(() => labelContents(ix, id!), [ix, id]);
   if (!l) return <div className="empty">Label not found. <Link to="/labels">All labels</Link></div>;
   const day = (r: Release) => r.date ?? `${r.year ?? 0}`;
@@ -137,8 +139,10 @@ export default function LabelPage() {
           {releases.length > 0 && <div className="row" style={{ marginBottom: 14 }}>
             <SortSelect value={sort} onChange={(v) => { setSort(v); setRev(false); }} rev={rev} onRev={setRev} options={[['newest', 'Release date'], ['artist', 'Artist A–Z'], ['title', 'Title A–Z']]} />
             <div style={{ minWidth: 180 }}><MultiSelect label="Types" options={[...new Set(releases.map((r) => r.type))].sort()} value={types} onChange={setTypes} /></div>
+            <ViewSwitch value={view} onChange={setView} />
           </div>}
-          {shownSorted.length ? <div className="grid tight">{shownSorted.map((r, i) => <PickTile key={r.id} item={pickItems[i]} order={pickItems}><ReleaseTile r={r} /></PickTile>)}</div> : <div className="empty">No releases on this label yet. Add it on a release with Edit.</div>}
+          {shownSorted.length ? view === 'table' ? <ReleaseTable rows={shownSorted} order={pickItems} sort={sort === 'newest' ? 'date-desc' : sort} rev={rev}
+            onSort={(c) => { const k = c === 'date-desc' ? 'newest' : c; if (k === 'type') return; setRev(sort === k && !rev); setSort(k); }} /> : <div className="grid tight">{shownSorted.map((r, i) => <PickTile key={r.id} item={pickItems[i]} order={pickItems}><ReleaseTile r={r} /></PickTile>)}</div> : <div className="empty">No releases on this label yet. Add it on a release with Edit.</div>}
           <div style={{ marginTop: 40 }}><button className="btn danger" onClick={async () => { if (confirm(`Delete the label ${l.name}? Releases stay; they just lose this label.`)) { await st.deleteLabel(l.id); nav('/labels'); } }}>Delete label</button></div>
         </div>
       </div>

@@ -6,7 +6,7 @@ import { PickAllCell, PickRow, useSelection, type Item } from './Select';
 import { ImagePicker } from './ListBits';
 import { useEdits } from '../lib/edits';
 import { Cover, Credits, Fav, fmtDate } from './ui';
-import { usePref } from './controls';
+import { SortSelect, usePref } from './controls';
 import { songFeatures } from '../lib/features';
 import { norm, releaseArtists, trackArtists, useStore, type Index } from '../lib/store';
 import type { Artist, EntityType, Release, Track } from '../lib/types';
@@ -135,9 +135,10 @@ export function CreditSection({ id, title, rows, onOpen, add }: { id: string; ti
           <span className="caret" aria-hidden>{open ? '▾' : '▸'}</span><span className="h-sec">{title}</span><span className="muted">{rows.length}</span>
         </button>{add}
         {open && rows.length > 5 && <input className="input sm" placeholder={`Filter ${title.toLowerCase()}…`} aria-label={`Filter ${title}`} value={q} onChange={(e) => setQ(e.target.value)} />}
+        {open && rows.length > 1 && <span className="show-s"><SortSelect value={sort.col} rev={sort.asc !== (sort.col !== 'date' && sort.col !== 'fav')} onChange={(c) => by(c as Col)} onRev={() => by(sort.col)} options={COLS.map(([c, l]) => [c, { date: 'Release date', title: 'Title A–Z', fav: 'Favourites first' }[c as string] ?? `${l} A–Z`])} /></span>}
         {open && q && <span className="small muted">{shown.length} of {rows.length}</span>}
       </div>
-      {open && <div className="table-wrap"><table className="table credit-table">
+      {open && <div className="table-wrap"><table className="table credit-table fit">
         <colgroup>{sel?.selecting && <col style={{ width: 32 }} />}<col style={{ width: 40 }} /><col style={{ width: '22%' }} /><col style={{ width: '14%' }} /><col style={{ width: '17%' }} /><col style={{ width: '17%' }} /><col style={{ width: '18%' }} /><col style={{ width: 104 }} /><col style={{ width: 40 }} /></colgroup>
         <thead><tr><PickAllCell order={order} /><th />{COLS.map(([c, label]) => (
           <th key={c} onClick={() => by(c)} aria-sort={sort.col === c ? (sort.asc ? 'ascending' : 'descending') : undefined} style={c === 'fav' ? { textAlign: 'center' } : undefined}>
@@ -156,17 +157,17 @@ export function CreditSection({ id, title, rows, onOpen, add }: { id: string; ti
           return (
             <PickRow key={r.key} item={rowItem(r)} order={order}>
               <td className="thumb">{rel ? <EditCell kind="action" label="Cover" onEdit={() => setCoverFor(rel)}><Link to={`/release/${rel.id}`}><Cover src={r.cover} title={rel.title} size={28} /></Link></EditCell> : <Cover src={r.cover} title={r.title} size={28} />}</td>
-              <td><div className="title-cell"><EditCell kind="text" label="Title" value={src.kind === 'track' ? src.t.title : src.r.title} onSave={(v) => (src.kind === 'track' ? E.renameTrack(src.t, v) : E.renameRelease(src.r, v))}>
+              <td className="main"><div className="title-cell"><EditCell kind="text" label="Title" value={src.kind === 'track' ? src.t.title : src.r.title} onSave={(v) => (src.kind === 'track' ? E.renameTrack(src.t, v) : E.renameRelease(src.r, v))}>
                 <Clip full={r.fullTitle ?? r.title}><Link to={r.titleTo} style={{ fontWeight: 600 }}>{r.title}</Link></Clip></EditCell>
                 {r.onRemove && <button type="button" className="btn sm ghost row-x" title={r.onRemove.label} aria-label={r.onRemove.label} onClick={r.onRemove.run}>×</button>}</div></td>
-              <td>{src.kind === 'track'
+              <td className="line">{src.kind === 'track'
                 ? <EditCell kind="names" label="Artists" value={r.artists ? nm(r.artists) : (r.artistText ?? r.release?.artist_credit ?? '').split(/\s+&\s+/).filter(Boolean)} onSave={(v) => E.setTrackArtists(src.t, v)}><Clip>{r.artists ? <NameList ns={r.artists} sep=" & " /> : r.artistText ?? (r.release ? <Credits release={r.release} /> : '')}</Clip></EditCell>
                 : <EditCell kind="text" label="Artist" value={src.r.artist_credit ?? ''} onSave={(v) => E.setReleaseArtist(src.r, v)}><Clip><Credits release={src.r} /></Clip></EditCell>}</td>
-              <td>{people('featured', 'Features', r.features, <Clip><NameList ns={r.features} /></Clip>)}</td>
-              <td>{people('producer', 'Producers', r.producers, <Clip><NameList ns={r.producers} note={r.producerNote} /></Clip>)}</td>
-              <td>{rel ? <EditCell kind="text" label="Album / release title" value={rel.title} onSave={(v) => E.renameRelease(rel, v)}><Clip><Link to={`/release/${rel.id}`}>{rel.title}</Link></Clip></EditCell> : null}</td>
+              <td className={r.features.length ? 'line' : 'hide-s'} data-label="With">{people('featured', 'Features', r.features, <Clip><NameList ns={r.features} /></Clip>)}</td>
+              <td className={r.producers.length ? 'line' : 'hide-s'} data-label="Produced by">{people('producer', 'Producers', r.producers, <Clip><NameList ns={r.producers} note={r.producerNote} /></Clip>)}</td>
+              <td className={src.kind === 'release' ? 'hide-s' : 'line'} data-label="On">{rel ? <EditCell kind="text" label="Album / release title" value={rel.title} onSave={(v) => E.renameRelease(rel, v)}><Clip><Link to={`/release/${rel.id}`}>{rel.title}</Link></Clip></EditCell> : null}</td>
               <td className="num muted small" style={{ whiteSpace: 'nowrap' }}>{rel ? <EditCell kind="text" label="Release date" placeholder="27 Nov 2017, 2017-11-27 or 2017" value={rel.date ?? (rel.year ? String(rel.year) : '')} onSave={(v) => E.setReleaseWhen(rel, v)}>{r.date.length > 4 ? fmtDate(r.date) : r.date || '\u00a0'}</EditCell> : null}</td>
-              <td style={{ textAlign: 'center' }}><Fav on={!!fav} onToggle={() => void st.annotate(r.fav.type, r.fav.id, { favorite: !fav })} /></td>
+              <td className="end" style={{ textAlign: 'center' }}><Fav on={!!fav} onToggle={() => void st.annotate(r.fav.type, r.fav.id, { favorite: !fav })} /></td>
             </PickRow>);
         })}</tbody>
       </table></div>}

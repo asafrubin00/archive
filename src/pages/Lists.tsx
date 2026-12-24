@@ -142,16 +142,16 @@ export function Lists() {
             </div>
             {!lists.length ? <div className="empty">{folder ? 'This folder is empty. Drag lists onto it from “All lists”, or use the Folder menu on a list’s page.' : sel === 'unfiled' ? 'Everything is in a folder.' : 'No lists yet. Make one above, or use “Add to list” on any artist, release or song.'}</div> : (
               listView === 'table' ? (
-              <div className="table-wrap"><table className="table">
+              <div className="table-wrap"><table className="table fit">
                 <thead><tr><th className="thumb" /><th>Name</th><th>Type</th><th style={{ textAlign: 'right' }}>Items</th><th>Folder</th><th>Changed</th><th>Created</th></tr></thead>
                 <tbody>{lists.map((l) => (
-                  <tr key={l.id}><td><Link to={`/list/${l.id}`} style={{ display: 'block', width: 36 }}><ListCover list={l} /></Link></td>
-                    <td><Link to={`/list/${l.id}`} style={{ fontWeight: 600 }}>{l.name}</Link>{hits.get(l.id) ? <div className="small muted">contains {hits.get(l.id)}</div> : null}</td>
+                  <tr key={l.id}><td className="thumb"><Link to={`/list/${l.id}`} style={{ display: 'block', width: 36 }}><ListCover list={l} /></Link></td>
+                    <td className="main"><Link to={`/list/${l.id}`} style={{ fontWeight: 600 }}>{l.name}</Link>{hits.get(l.id) ? <div className="small muted">contains {hits.get(l.id)}</div> : null}</td>
                     <td className="muted">{l.kind === 'artists' ? 'Artist list' : l.ranked ? 'Ranked list' : 'List'}</td>
-                    <td className="num" style={{ textAlign: 'right' }}>{size(l.id)}</td>
+                    <td className="num" data-unit={size(l.id) === 1 ? 'item' : 'items'} style={{ textAlign: 'right' }}>{size(l.id)}</td>
                     <td className="small">{parent.get(l.id) ? <Link to={`/lists?folder=${parent.get(l.id)}`}>{ix.lists.get(parent.get(l.id)!)?.name}</Link> : ''}</td>
                     <td className="num muted small">{l.updated_at ? fmtDate(l.updated_at.slice(0, 10)) : ''}</td>
-                    <td className="num muted small">{l.created_at ? fmtDate(l.created_at.slice(0, 10)) : ''}</td></tr>))}</tbody>
+                    <td className="num muted small hide-s">{l.created_at ? fmtDate(l.created_at.slice(0, 10)) : ''}</td></tr>))}</tbody>
               </table></div>
               ) : (
               <SortableContext items={lists.map((l) => l.id)} strategy={canReorder ? rectSortingStrategy : () => null}>

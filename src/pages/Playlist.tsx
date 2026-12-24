@@ -97,22 +97,22 @@ export default function PlaylistView({ list: l }: { list: List }) {
       {!rows.length ? <div className="empty">No songs yet. Search above, or use + on any album’s tracklist.</div> : view === 'albums' ? (
         <CoverGrid groups={groupForCovers(ix, shown.map((x) => x.it))} label={l.name} onReorder={canDrag ? (ids) => void saveOrder(l, ids) : undefined} onRemove={(ids, title) => void removeItems(ids, title, true)} />
       ) : (
-        <div className="table-wrap"><table className="table">
+        <div className="table-wrap"><table className="table fit">
           <thead><tr><PickAllCell order={pickItems} />{canDrag && <th style={{ width: 28 }} />}<th style={{ width: 36 }}>#</th><th className="thumb" /><th>Title</th><th>Album</th><th style={{ textAlign: 'right' }}>Length</th><th /><th /></tr></thead>
           <Sortable ids={shown.map((x) => x.it.id)} onReorder={(ids) => void saveOrder(l, ids)}><tbody>{shown.map((x) => {
             const isPlaying = x.t && x.t.id === playing;
             return (
               <SortableItem key={x.it.id} id={x.it.id} disabled={!canDrag}>{({ ref, style, handle }) => (
               <PickRow item={{ type: 'track', id: x.t?.id ?? x.it.id }} order={pickItems} rowRef={ref} style={{ ...style, ...(isPlaying ? { background: 'color-mix(in srgb, var(--accent) 12%, transparent)' } : {}) }}>
-                {canDrag && <td>{handle}</td>}
-                <td className="num muted">
+                {canDrag && <td className="rank">{handle}</td>}
+                <td className="num muted rank">
                   <button className="btn sm ghost" style={{ padding: '2px 6px' }} aria-label={`Play ${x.t?.title ?? ''}`} disabled={!x.t} onClick={() => player.play(ids, ids.indexOf(x.t!.id), l.name)}>{isPlaying ? '♪' : x.i + 1}</button>
                 </td>
-                <td><Cover src={x.r?.artwork_url} title={x.t?.title ?? '?'} size={32} /></td>
-                <td style={{ minWidth: 180 }}>{x.t ? <><Link to={`/track/${x.t.id}`} style={{ fontWeight: 600 }}>{x.t.title}</Link><div className="small muted">{artistOf(x)}{x.t && !trackEmbed(x.t) ? ' · no player link' : ''}</div></> : <span className="muted">Loading…</span>}</td>
-                <td className="small">{x.r && <Link to={`/release/${x.r.id}`}>{x.r.title}</Link>}</td>
+                <td className="thumb"><Cover src={x.r?.artwork_url} title={x.t?.title ?? '?'} size={32} /></td>
+                <td className="main song">{x.t ? <><Link to={`/track/${x.t.id}`} style={{ fontWeight: 600 }}>{x.t.title}</Link><div className="small muted">{artistOf(x)}{x.t && !trackEmbed(x.t) ? ' · no player link' : ''}</div></> : <span className="muted">Loading…</span>}</td>
+                <td className="small line">{x.r && <Link to={`/release/${x.r.id}`}>{x.r.title}</Link>}</td>
                 <td className="num muted" style={{ textAlign: 'right' }}>{fmtMs(x.t?.duration_ms)}</td>
-                <td>{x.t && <QuickRate type="track" id={x.t.id} />}</td>
+                <td className="end">{x.t && <QuickRate type="track" id={x.t.id} />}</td>
                 <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                   <button className="btn sm ghost" aria-label="Remove" onClick={() => remove('list_items', [x.it.id])}>✕</button>
                 </td>
