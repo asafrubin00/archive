@@ -41,11 +41,11 @@ export async function apple(method: string, query: URLSearchParams, body: unknow
     if (!songs || songs < had / 2) return { status: 409, json: { error: `Only ${songs} songs came through (there were ${had}), so nothing was changed` } };
 
     const [releases, tracks, artists] = await Promise.all([all<Rel>('releases', 'id,title,type,artist_credit'), all<Trk>('tracks', 'id,release_id,title'), all<{ name: string; aliases: string[] }>('artists', 'name,aliases')]);
-    const rows = matchLibrary(albums, releases, tracks, artists);
+    const guessed: string[] = []; const rows = matchLibrary(albums, releases, tracks, artists, guessed);
     const inArchive = rows.filter((r) => r.release_id), sum = (xs: typeof rows) => xs.reduce((n, r) => n + r.plays, 0);
     const missing = rows.filter((r) => !r.release_id).sort((a, b) => b.plays - a.plays);
     const result = { songs, plays: sum(rows), matched: inArchive.length, matchedPlays: sum(inArchive), missing: missing.length };
-    if (query.get('try')) return { status: 200, json: { ...result, saved: false, top: missing.slice(0, 40).map((r) => `${r.artist}: ${r.title} (${r.plays})`) } };
+    if (query.get('try')) return { status: 200, json: { ...result, saved: false, guessed, top: missing.slice(0, 40).map((r) => `${r.artist}: ${r.title} (${r.plays})`) } };
 
     const synced_at = new Date().toISOString();
     for (let i = 0; i < rows.length; i += 500) await call('apple_music', { on_conflict: 'owner,id' }, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows.slice(i, i + 500).map((r) => ({ ...r, owner: who.owner, synced_at }))) });

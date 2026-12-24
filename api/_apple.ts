@@ -26,7 +26,7 @@ export function readAlbums(x: unknown): AppleAlbumIn[] {
   });
 }
 
-export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Trk[], aliases: { name: string; aliases: string[] }[] = []): Row[] {
+export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Trk[], aliases: { name: string; aliases: string[] }[] = [], guessed?: string[]): Row[] {
   const rels = releases.filter((r) => !/stanfield/i.test(r.type));
   const byTitle = group(rels, (r) => [squash(r.title)]);
   const byArtist = group(rels, (r) => creditNames(r.artist_credit ?? ''));
@@ -44,6 +44,17 @@ export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Tr
   function score(this: void, r: Rel) { return (r.type === 'Guest Appearance' ? -4 : 0) + ((tracksOf.get(r.id)?.length ?? 0) > 0 ? 0.5 : 0) + titleBonus(r); }
   let wanted = ''; const titleBonus = (r: Rel) => (norm(r.title) === norm(wanted) ? 2 : 0) - (r.type === 'Deluxe' && !/deluxe|expanded|edition/i.test(wanted) ? 1 : 0);
 
+  // Spelled differently here and there ("Vultures I" by Kanye West, "VULTURES 1" by ¥$), but the songs give it away
+  const own = group(releases.filter((r) => /stanfield/i.test(r.type)), (r) => [squash(r.title)]);
+  const ids = new Map(rels.map((r) => [r.id, r])); const withSong = group(tracks.filter((t) => ids.has(t.release_id ?? '')), (t) => [squash(t.title)]);
+  const bySongs = (al: AppleAlbumIn, artist: string) => {
+    const mine = new Set(al.s.map((s) => squash(s[0]))); if (mine.size < 4) return undefined;
+    const hits = new Map<string, number>(); for (const k of mine) for (const id of new Set((withSong.get(k) ?? []).map((t) => t.release_id!))) hits.set(id, (hits.get(id) ?? 0) + 1);
+    return [...hits].map(([id, n]) => { const r = ids.get(id)!; return { r, n, share: n / mine.size, like: n / Math.max(mine.size, tracksOf.get(id)!.length) }; })
+      .filter((x) => x.n >= 4 && x.share >= 0.6 && ((x.share >= 0.8 && x.n >= 6 && x.like >= 0.6) || artistMatch(artist, x.r.artist_credit ?? '') || titleScore(al.t, x.r.title) >= 0.6))
+      .sort((x, y) => y.like - x.like || titleScore(al.t, y.r.title) - titleScore(al.t, x.r.title))[0]?.r;
+  };
+
   const out = new Map<string, Row>();
   const row = (id: string, release_id: string | null, title: string, artist: string) => { let r = out.get(id); if (!r) out.set(id, r = { id, release_id, title, artist, plays: 0, songs: 0, loved: 0, last_played: null, tracks: {} }); return r; };
   const count = (r: Row, s: AppleSong, trackId?: string) => {
@@ -57,6 +68,8 @@ export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Tr
     const artist = [al.a, ...other].join(' & '); wanted = al.t.replace(/\s-\s(single|ep)$/i, '');
     let rel = best((byTitle.get(squash(al.t)) ?? []).filter((r) => artistMatch(artist, r.artist_credit ?? '') && titleScore(al.t, r.title) >= 0.85));
     if (!rel) rel = best([...new Set(creditNames(artist).flatMap((n) => byArtist.get(n) ?? []))].filter((r) => titleScore(al.t, r.title) >= 0.85));
+    rel ??= (own.get(squash(al.t)) ?? []).find((r) => artistMatch(artist, r.artist_credit ?? ''));
+    if (!rel && (rel = bySongs(al, artist))) guessed?.push(`${al.a}: ${al.t} = ${rel.artist_credit}: ${rel.title}`);
     if (rel) {
       const mine = new Map((tracksOf.get(rel.id) ?? []).map((t) => [squash(t.title), t.id]));
       const r = row(rel.id, rel.id, rel.title, rel.artist_credit ?? al.a);
