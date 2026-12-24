@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { hasOwnTile, linkEditions } from '../lib/editions';
+import { hasOwnTile, isStanfield, linkEditions } from '../lib/editions';
 import ExportDialog from '../components/ExportDialog';
 import BulkBar from '../components/BulkBar';
 import { PickAllCell, PickRow, PickTile, SelectButton, SelectionProvider } from '../components/Select';
@@ -29,6 +29,7 @@ export default function Library() {
   const [sp, setSp] = useSearchParams();
   const [shown, setShown] = usePageState('shown', PAGE);
   const [adding, setAdding] = useState(false);
+  const [filters, setFilters] = usePageState('filters', false); // hidden each time you open the page
   const [coverFor, setCoverFor] = useState<import('../lib/types').Release | null>(null);
   const E = useEdits(); const { say } = useStore();
   const get = (k: string) => sp.get(k) ?? '';
@@ -72,6 +73,7 @@ export default function Library() {
     const fz = (id: string) => criticScore(ix.scoresByRelease.get(id), 'drop')?.score ?? null;
     const out = data.releases.filter((r) => {
       if (!hasOwnTile(ix, r)) return false; // editions folded into their original album
+      if (isStanfield(r) && !types.includes(r.type)) return false; // fantasy tracklists: only when you pick that type
       if (q && !norm(`${r.title} ${r.artist_credit ?? ''} ${r.label ?? ''}`).includes(q)) return false;
       if (types.length && !types.includes(r.type)) return false;
       const y = r.year ?? 0;
@@ -117,7 +119,9 @@ export default function Library() {
 
   // Bulk edit: Select (or ⌘/Ctrl-click), tick, shift-click for a range, act from the bar at the bottom
   const items = useMemo(() => rows.map((r) => ({ type: 'release' as const, id: r.id })), [rows]);
-  const active = [...sp.keys()].filter((k) => !['view', 'sort', 'when'].includes(k)).length;
+  const active = [...sp.keys()].filter((k) => !['view', 'sort', 'rev', 'when'].includes(k)).length;
+  const hiddenActive = active - (get('q') ? 1 : 0);
+  const clear = () => setSp(new URLSearchParams(Object.fromEntries([...sp].filter(([k]) => ['view', 'sort', 'rev', 'when'].includes(k)))), { replace: true });
 
   return (
     <SelectionProvider all={items}>
@@ -132,6 +136,9 @@ export default function Library() {
           <div className="row" style={{ marginBottom: 16 }}>
             <strong className="num">{rows.length.toLocaleString()}</strong><span className="muted">release{rows.length === 1 ? '' : 's'}</span>
             <div className="seg" role="group" aria-label="Release date">{[['', 'Released'], ['upcoming', 'Upcoming'], ['all', 'All']].map(([v, t]) => <button key={t} className={get('when') === v ? 'on' : ''} onClick={() => set('when', v || null)}>{t}</button>)}</div>
+            <button type="button" className={`btn${filters ? ' on' : ''}`} aria-expanded={filters} aria-controls="library-filters" onClick={() => setFilters(!filters)}>Search &amp; Filter{hiddenActive > 0 ? ` · ${hiddenActive} on` : ''}</button>
+            <input className="input lib-search" type="search" aria-label="Search the library" value={get('q')} onChange={(e) => set('q', e.target.value)} placeholder="Search…" />
+            {!filters && hiddenActive > 0 && <button type="button" className="btn ghost" onClick={clear}>Clear filters</button>}
             <span className="spacer" />
             <SortSelect value={sort} onChange={(v) => { const n = new URLSearchParams(sp); if (v === 'date-desc') n.delete('sort'); else n.set('sort', v); n.delete('rev'); setSp(n, { replace: true }); }} rev={rev} onRev={(r) => set('rev', r ? '1' : null)}
               options={[['date-desc', 'Release date'], ['rating', 'Your rating'], ['p4k', 'Pitchfork score'], ['drop', 'Fantano score'], ['artist', 'Artist A–Z'], ['title', 'Title A–Z'], ['added', 'Recently added']]} />
@@ -140,8 +147,8 @@ export default function Library() {
               <button className={view === 'table' ? 'on' : ''} onClick={() => set('view', 'table')}>Table</button></div>
             <SelectButton />
           </div>
-          <div className="filter-bar panel" aria-label="Filters">
-            <label><span className="label">Title, artist or label</span><input className="input" style={{ width: '100%' }} value={get('q')} onChange={(e) => set('q', e.target.value)} placeholder="Filter…" /></label>
+          {filters && <div id="library-filters" className="filter-bar panel" aria-label="Filters">
+            <label><span className="label">Title, artist or label</span><input className="input" style={{ width: '100%' }} value={get('q')} onChange={(e) => set('q', e.target.value)} placeholder="Search…" /></label>
             <div><span className="label">Type</span>
               <MultiSelect label="Types" options={presentTypes} value={types} counts={typeCounts} onChange={(v) => set('type', v.join(',') || null)} /></div>
             <label><span className="label">Decade</span><select className="select" style={{ width: '100%' }} value={get('decade')} onChange={(e) => set('decade', e.target.value)}>
@@ -161,8 +168,8 @@ export default function Library() {
               <option value="">Any</option><option value="yes">Linked to Apple Music</option><option value="no">Not linked yet</option><option value="nocover">No cover</option></select></label>
             <div className="fb-checks"><label className="row"><input type="checkbox" checked={get('fav') === '1'} onChange={(e) => set('fav', e.target.checked ? '1' : null)} /> Favourites only</label>
             <label className="row"><input type="checkbox" checked={get('reviewed') === '1'} onChange={(e) => set('reviewed', e.target.checked ? '1' : null)} /> Has a review or notes</label></div>
-            {active > 0 && <button className="btn" onClick={() => setSp(new URLSearchParams(Object.fromEntries([...sp].filter(([k]) => k === 'view' || k === 'sort' || k === 'when'))), { replace: true })}>Clear filters</button>}
-          </div>
+            {active > 0 && <button className="btn" onClick={clear}>Clear filters</button>}
+          </div>}
           {!rows.length ? <div className="empty">Nothing matches these filters.</div> : view === 'grid' ? (
             <div className="grid">{rows.slice(0, shown).map((r, i) => <PickTile key={r.id} item={items[i]} order={items}><ReleaseTile r={r} /></PickTile>)}</div>
           ) : (

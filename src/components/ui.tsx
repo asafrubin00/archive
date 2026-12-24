@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { coversOf } from '../lib/editions';
 import { LINK_META, searchLinks } from '../lib/links';
 import { releaseArtists, useStore } from '../lib/store';
 import type { Artist, EntityType, LinkKey, Links, Release } from '../lib/types';
@@ -16,6 +17,36 @@ export function Cover({ src, title, round, size, eager }: { src?: string | null;
       {src && !broken
         ? <img src={src} alt="" loading={eager ? 'eager' : 'lazy'} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
         : <div className="ph" style={{ background: `linear-gradient(160deg, hsl(${h} 32% 42%), hsl(${(h + 40) % 360} 38% 22%))`, fontSize: size && size < 60 ? 10 : undefined }}>{size && size < 60 ? '' : title}</div>}
+    </div>
+  );
+}
+
+/**
+ * An album's cover. When it has a deluxe edition with different art, arrows (or a swipe) go back and forth between them.
+ * `wrap` puts the picture inside a link or button (it's told whose cover is showing); the arrows stay outside it.
+ */
+export function AlbumCover({ r, src, title, eager, wrap }: { r?: Release; src?: string | null; title: string; eager?: boolean; wrap?: (cover: ReactNode, shownId?: string) => ReactNode }) {
+  const { ix } = useStore();
+  const all = r ? coversOf(ix, r) : [];
+  const [i, setI] = useState(0);
+  const from = useRef<{ x: number; y: number } | null>(null); const swiped = useRef(false);
+  const at = i < all.length ? i : 0;
+  const many = all.length > 1;
+  const cover = <Cover src={many ? all[at].url : src ?? r?.artwork_url} title={title} eager={eager} />;
+  if (!many) return <>{wrap ? wrap(cover, r?.id) : cover}</>;
+  const step = (n: number) => setI((at + n + all.length) % all.length);
+  return (
+    <div className="flip" onTouchStart={(e) => { swiped.current = false; from.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
+      onTouchEnd={(e) => {
+        const f = from.current; from.current = null; if (!f) return;
+        const dx = e.changedTouches[0].clientX - f.x, dy = e.changedTouches[0].clientY - f.y;
+        if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy) * 1.4) { swiped.current = true; step(dx < 0 ? 1 : -1); window.setTimeout(() => { swiped.current = false; }, 400); }
+      }}
+      onClickCapture={(e) => { if (swiped.current) { e.preventDefault(); e.stopPropagation(); swiped.current = false; } }}>
+      {wrap ? wrap(cover, all[at].id) : cover}
+      <button type="button" className="flip-btn prev" aria-label="Previous cover" title={all[(at - 1 + all.length) % all.length].title} onClick={() => step(-1)}>‹</button>
+      <button type="button" className="flip-btn next" aria-label="Next cover" title={all[(at + 1) % all.length].title} onClick={() => step(1)}>›</button>
+      <span className="flip-dots" aria-hidden>{all.map((c, n) => <i key={c.url} className={n === at ? 'on' : ''} />)}</span>
     </div>
   );
 }
@@ -46,36 +77,6 @@ export function QuickRate({ type, id }: { type: EntityType; id: string }) {
       <Stars value={a?.rating} onChange={(rating) => annotate(type, id, { rating })} />
       <Fav on={!!a?.favorite} onToggle={() => annotate(type, id, { favorite: !a?.favorite })} />
     </span>
-  );
-}
-
-function AutoText({ label, value, onSave, placeholder }: { label: string; value: string; onSave: (v: string) => void; placeholder: string }) {
-  const [v, setV] = useState(value);
-  const [saved, setSaved] = useState(false);
-  useEffect(() => setV(value), [value]);
-  const t = useRef<number>();
-  const commit = (x: string) => { if (x !== value) { onSave(x); setSaved(true); window.setTimeout(() => setSaved(false), 1500); } };
-  return (
-    <label style={{ display: 'block' }}>
-      <span className="label">{label} {saved && <span style={{ color: 'var(--accent)' }}>· saved</span>}</span>
-      <textarea className="textarea" value={v} placeholder={placeholder}
-        onChange={(e) => { setV(e.target.value); window.clearTimeout(t.current); const x = e.target.value; t.current = window.setTimeout(() => commit(x), 1200); }}
-        onBlur={() => { window.clearTimeout(t.current); commit(v); }} />
-    </label>
-  );
-}
-
-export function AnnotationPanel({ type, id, extra }: { type: EntityType; id: string; extra?: ReactNode }) {
-  const { annotation, annotate } = useStore();
-  const a = annotation(type, id);
-  return (
-    <div className="panel stack">
-      <div className="row"><span className="label" style={{ margin: 0 }}>Your rating</span><span className="spacer" /><QuickRate type={type} id={id} /></div>
-      {extra}
-      <AutoText label="Review" value={a?.review ?? ''} placeholder="What you think of it" onSave={(review) => annotate(type, id, { review })} />
-      <AutoText label="Notes" value={a?.notes ?? ''} placeholder="Anything to remember — context, standout tracks, where you heard it" onSave={(notes) => annotate(type, id, { notes })} />
-      {a?.updated_at && <div className="small muted">Last changed {new Date(a.updated_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div>}
-    </div>
   );
 }
 
@@ -145,16 +146,16 @@ export function LinksEditor({ links, onSave, onClose }: { links: Links; onSave: 
   );
 }
 
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, wide, big }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; /** Most of the window, for writing in. */ big?: boolean }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   }, [onClose]);
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={wide ? { width: 'min(980px, 100%)' } : undefined}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={big ? { width: '80vw', minHeight: '80vh', display: 'flex', flexDirection: 'column' } : wide ? { width: 'min(980px, 100%)' } : undefined}>
         <div className="row" style={{ marginBottom: 4 }}><h2 style={{ margin: 0 }}>{title}</h2><span className="spacer" /><button className="btn ghost sm" onClick={onClose} aria-label="Close">Close</button></div>
-        <div style={{ marginTop: 14 }}>{children}</div>
+        <div style={big ? { marginTop: 14, flex: 1, display: 'flex', flexDirection: 'column' } : { marginTop: 14 }}>{children}</div>
       </div>
     </div>
   );
@@ -219,9 +220,7 @@ export function ReleaseTile({ r, showArtist = true }: { r: Release; showArtist?:
   return (
     <div className="tile">
       <div className="tile-cover">
-        <Link to={`/release/${r.id}`} aria-label={`${r.title} by ${r.artist_credit}`}>
-          <Cover src={r.artwork_url} title={r.title} />
-        </Link>
+        <AlbumCover r={r} title={r.title} wrap={(c) => <Link to={`/release/${r.id}`} aria-label={`${r.title} by ${r.artist_credit}`}>{c}</Link>} />
         <TileRate type="release" id={r.id} />
       </div>
       <div className="t"><Link to={`/release/${r.id}`}>{r.title}</Link></div>

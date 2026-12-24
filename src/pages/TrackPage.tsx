@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { player } from '../lib/player';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AddToList, AnnotationPanel, Cover, fmtMs, LinkBar, LinksEditor, Modal, QuickRate } from '../components/ui';
+import { AddToList, Cover, fmtMs, LinkBar, LinksEditor, Modal, QuickRate } from '../components/ui';
 import { mergeLinks } from '../lib/links';
 import { artistMatch, geniusSearch, geniusSong, soundcloudEmbed, titleScore, youtubeEmbed } from '../lib/sources';
 import { releaseArtists, trackArtists, useStore } from '../lib/store';
+import ReviewPanel from '../components/ReviewPanel';
 import PeopleInput from '../components/PeopleInput';
 import type { Track } from '../lib/types';
 import { now } from '../lib/util';
@@ -63,7 +64,7 @@ export default function TrackPage() {
           {prods.length ? <div className="row">{prods.map((a) => <Link key={a.id} className="link" to={`/artist/${a.id}`}>{a.name}</Link>)}</div> : <div className="muted">No producer credits yet.</div>}
         </div>
         <div className="stack">
-          <AnnotationPanel type="track" id={t.id} />
+          <ReviewPanel type="track" id={t.id} title={t.title} />
           <button className="btn danger" onClick={async () => { if (confirm(`Delete “${t.title}”?`)) { await remove('credits', (ix.creditsByTrack.get(t.id) ?? []).map((c) => c.id)); await remove('tracks', [t.id]); nav(r ? `/release/${r.id}` : '/library'); } }}>Delete song</button>
         </div>
       </div>

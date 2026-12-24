@@ -11,7 +11,7 @@ import { useStore, type Index } from '../lib/store';
 import { mergeLists } from '../lib/merge';
 import type { List, ListItem, Release } from '../lib/types';
 import { now } from '../lib/util';
-import { Cover, Credits, hue, Modal, TileRate } from './ui';
+import { AlbumCover, Cover, Credits, hue, Modal, TileRate } from './ui';
 
 /** Cover images for a list: the custom cover if set, otherwise up to four covers from what's in it. */
 export function listImages(ix: Index, items: ListItem[]): string[] {
@@ -67,7 +67,7 @@ export function CoverPicker({ list, items, onClose }: { list: List; items: ListI
 }
 
 /** Choose an image: upload, paste (⌘V), a URL, or one of some suggestions. Uploaded/pasted images are stored resized. */
-export function ImagePicker({ title, onSet, onClose, choices = [], choicesLabel, notice, resetLabel }: { title: string; onSet: (url: string | null) => Promise<void>; onClose: () => void; choices?: string[]; choicesLabel?: string; notice?: ReactNode; resetLabel?: string }) {
+export function ImagePicker({ title, onSet, onClose, choices = [], choicesLabel, notice, resetLabel, top }: { /** Shown first, above the upload button. */ top?: (pick: (url: string) => void) => ReactNode;  title: string; onSet: (url: string | null) => Promise<void>; onClose: () => void; choices?: string[]; choicesLabel?: string; notice?: ReactNode; resetLabel?: string }) {
   const { say } = useStore();
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,6 +76,7 @@ export function ImagePicker({ title, onSet, onClose, choices = [], choicesLabel,
   return (
     <Modal title={title} onClose={onClose}>
       <div onPaste={(e) => { const f = [...e.clipboardData.items].find((i) => i.type.startsWith('image/'))?.getAsFile(); if (f) { e.preventDefault(); void fromFile(f); } }}>
+        {top?.((u) => void set(u))}
         {notice && <div className="panel" style={{ marginBottom: 12, borderColor: 'var(--accent)' }}>{notice}</div>}
         <div className="row" style={{ marginBottom: 12 }}>
           <label className="btn primary">Upload an image<input type="file" accept="image/*" hidden onChange={(e) => void fromFile(e.target.files?.[0])} /></label>
@@ -137,7 +138,7 @@ export function CoverGrid({ groups, label, extra, onReorder, onRemove }: { group
         <div className="tile-cover">
           {onReorder && <span className="tile-handle">{handle}</span>}
           {onRemove && <button type="button" className="tile-remove" aria-label={`Remove ${g.title} from this list`} title="Remove from this list" onClick={() => onRemove(g.itemIds, g.title)}>×</button>}
-          {g.to ? <Link to={g.to} style={{ display: 'block' }}><Cover src={g.img} title={g.title} round={g.round} /></Link> : <Cover src={g.img} title={g.title} />}
+          {g.release ? <AlbumCover r={g.release} title={g.title} wrap={(c) => <Link to={g.to!} style={{ display: 'block' }}>{c}</Link>} /> : g.to ? <Link to={g.to} style={{ display: 'block' }}><Cover src={g.img} title={g.title} round={g.round} /></Link> : <Cover src={g.img} title={g.title} />}
           {g.rate && !g.round && <TileRate type={g.rate.type} id={g.rate.id} />}
           {g.rank && <span className="tile-rank">{g.rank}</span>}
           {g.trackIds.length > 0 && <button type="button" className="tile-play" aria-label={`Play ${g.title}`} title={`Play ${g.trackIds.length > 1 ? `these ${g.trackIds.length} songs` : 'this song'}`} onClick={() => player.play(g.trackIds, 0, label)}>▶</button>}
