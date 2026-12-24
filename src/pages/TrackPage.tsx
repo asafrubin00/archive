@@ -47,7 +47,7 @@ export default function TrackPage() {
       <div className="hero" style={{ gridTemplateColumns: 'minmax(140px, 200px) 1fr' }}>
         <Cover src={r?.artwork_url} title={t.title} />
         <div>
-          <div className="muted" style={{ marginBottom: 8 }}>Song{r && <> · track {t.number} on <Link to={`/release/${r.id}`}>{r.title}</Link></>}</div>
+          <div className="muted" style={{ marginBottom: 8 }}>Song{r && <> · {t.number ? `track ${t.number} ` : ''}on <Link to={`/release/${r.id}`}>{r.title}</Link></>}</div>
           <h1 className="hero-title">{t.title}</h1>
           <div style={{ fontSize: 20, fontWeight: 600, marginTop: 8 }}>{t.artist_credit ?? r?.artist_credit}</div>
           <div className="hero-meta"><span className="num">{fmtMs(t.duration_ms)}</span>{r?.year && <span>{r.year}</span>}<QuickRate type="track" id={t.id} /></div>

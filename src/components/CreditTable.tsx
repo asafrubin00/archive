@@ -100,7 +100,7 @@ const COLS: [Col, string][] = [['title', 'Song'], ['artist', 'Artist'], ['featur
  * A collapsible section of songs/releases on an artist page: click the heading to open or close it (remembered),
  * click a column to sort, type to filter.
  */
-export function CreditSection({ id, title, rows, onOpen }: { id: string; title: string; rows: CreditRow[]; onOpen?: () => void }) {
+export function CreditSection({ id, title, rows, onOpen, add }: { id: string; title: string; rows: CreditRow[]; onOpen?: () => void; /** The + beside the heading. */ add?: ReactNode }) {
   const st = useStore(); const E = useEdits(); const nav = useNavigate(); const sel = useSelection();
   const [coverFor, setCoverFor] = useState<Release | null>(null);
   const [open, setOpen] = usePref(`artist.sec.${id}`, false);
@@ -133,7 +133,7 @@ export function CreditSection({ id, title, rows, onOpen }: { id: string; title: 
       <div className="credit-head">
         <button type="button" className="sec-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className="caret" aria-hidden>{open ? '▾' : '▸'}</span><span className="h-sec">{title}</span><span className="muted">{rows.length}</span>
-        </button>
+        </button>{add}
         {open && rows.length > 5 && <input className="input sm" placeholder={`Filter ${title.toLowerCase()}…`} aria-label={`Filter ${title}`} value={q} onChange={(e) => setQ(e.target.value)} />}
         {open && q && <span className="small muted">{shown.length} of {rows.length}</span>}
       </div>

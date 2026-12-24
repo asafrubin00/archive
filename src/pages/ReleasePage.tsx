@@ -300,7 +300,7 @@ function CriticScores({ release, artistName }: { release: Release; artistName: s
 }
 
 // ——— Add / edit a release ———
-export function ReleaseForm({ release, onClose, defaults, stay }: { release?: Release; onClose: () => void; defaults?: Partial<Release>; /** Don't open the new release's page once it's added. */ stay?: boolean }) {
+export function ReleaseForm({ release, onClose, defaults, execs: newExecs = '', stay }: { release?: Release; onClose: () => void; defaults?: Partial<Release>; /** Executive producers to start a new release with. */ execs?: string; /** Don't open the new release's page once it's added. */ stay?: boolean }) {
   const st = useStore();
   const nav = useNavigate();
   const init = release ?? { title: '', type: 'Album', artist_credit: '', date: '', year: null, label: '', artwork_url: '', ...defaults };
@@ -308,7 +308,7 @@ export function ReleaseForm({ release, onClose, defaults, stay }: { release?: Re
   const execs = release ? releaseArtists(st.ix, release.id, 'exec_producer').map((a) => a.name).join(', ') : '';
   const curLabels = release ? releaseLabels(st.ix, release.id).map((l) => l.name).join(', ') : '';
   const [labels, setLabels] = useState(curLabels);
-  const [prod, setProd] = useState(execs);
+  const [prod, setProd] = useState(release ? execs : newExecs);
   const up = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   // "A & B": two artists or one? Starts from how it's credited now (or the automatic rule); the tick box decides.
   const known = (n: string) => st.ix.artistByName.has(norm(n));
@@ -343,6 +343,7 @@ export function ReleaseForm({ release, onClose, defaults, stay }: { release?: Re
       prod.split(',').map((s) => s.trim()).filter(Boolean).forEach((n, i) => st.creditArtist(st.ensureArtist(n, { is_producer: true }).artist.id, { release_id: r.id }, 'exec_producer', i));
     }
     onClose();
+    if (!release && stay) st.say(`Added ${r.title}`);
     if (!release && !stay) nav(`/release/${r.id}`);
   }
   return (
