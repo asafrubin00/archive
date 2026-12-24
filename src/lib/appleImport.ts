@@ -85,12 +85,12 @@ export function findGaps(items: LibraryItem[], homes: Map<string, Release>, bare
   const out: Fill[] = [];
   for (const xs of by.values()) {
     const r = homes.get(xs[0].k)!; const tracks = bare.has(r.id); if (isStanfield(r)) continue;
-    const hand = new Set(linkedAlbums(r).map(appleName)); const same = (a: LibraryItem) => norm(appleTitle(a.t)) === norm(r.title);
+    const hand = new Set(linkedAlbums(r).map(appleName)); const same = (a: LibraryItem) => norm(plainLetters(appleTitle(a.t))) === norm(plainLetters(r.title)); // "Rich Slave" is "RICH $LAVE"
     const rank = (a: LibraryItem) => (hand.has(appleName(a)) ? 8 : 0) + (same(a) ? 4 : 0) + (a.x ? 0 : 2);
     const item = [...xs].sort((x, y) => rank(y) - rank(x) || y.n - x.n)[0]; const d = fullDate(item.d);
     const parts: Part[] = [...(r.artwork_url ? [] : ['cover' as const]), ...(tracks ? ['tracks' as const] : []), ...(!r.date && (r.year ? !!d && Number(d.slice(0, 4)) === r.year : !!item.d) ? ['date' as const] : [])];
     if (!parts.length) continue;
-    const other = !hand.has(appleName(item)) && !same(item) && (titleScore(item.t, r.title) < 0.85 || looksLikeEdition({ ...r, title: item.t, type: '' }) !== looksLikeEdition(r));
+    const other = !hand.has(appleName(item)) && !same(item) && (titleScore(plainLetters(item.t), plainLetters(r.title)) < 0.85 || looksLikeEdition({ ...r, title: item.t, type: '' }) !== looksLikeEdition(r));
     const unsure = other ? `In your Apple Music it’s “${item.t}”` : tracks && item.x ? 'Only some of its songs are in your Apple Music' : undefined;
     out.push({ item, release: r, parts, unsure });
   }

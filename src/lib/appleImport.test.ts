@@ -12,10 +12,10 @@ describe('importing from Apple Music', () => {
     expect(Object.fromEntries([...h].map(([k, r]) => [k, r.id]))).toEqual({ a: '1', b: '2', c: '3' });
   });
   it('offers only what is missing, and flags what it is not sure of', () => {
-    const rs = [R('1', 'Full', { artwork_url: 'x', date: '2020-01-02' }), R('2', 'Bare', { year: 2019 }), R('3', 'Half', { artwork_url: 'x', date: '2020-01-02' }), R('4', 'Plain')];
-    const items = [A('a', 'Full'), A('b', 'Bare', { d: '2021-02-03' }), A('c', 'Half', { x: 1 }), A('d', 'Plain (Deluxe)', { d: '2020-02-03' })];
+    const rs = [R('1', 'Full', { artwork_url: 'x', date: '2020-01-02' }), R('2', 'Bare', { year: 2019 }), R('3', 'Half', { artwork_url: 'x', date: '2020-01-02' }), R('4', 'Plain'), R('5', 'RICH $TEST')];
+    const items = [A('e', 'Rich Stest', { r: '5' }), A('a', 'Full'), A('b', 'Bare', { d: '2021-02-03' }), A('c', 'Half', { x: 1 }), A('d', 'Plain (Deluxe)', { d: '2020-02-03' })];
     const g = findGaps(items, homesOf(items, rs), new Set(['2', '3']));
-    expect(Object.fromEntries(g.map((f) => [f.release.id, [f.parts.join(), !!f.unsure]]))).toEqual({ 2: ['cover,tracks', false], 3: ['tracks', true], 4: ['cover,date', true] });
+    expect(Object.fromEntries(g.map((f) => [f.release.id, [f.parts.join(), !!f.unsure]]))).toEqual({ 2: ['cover,tracks', false], 3: ['tracks', true], 4: ['cover,date', true], 5: ['cover', false] });
   });
   it('guesses the type, and finds an artist in joint credits only by whole name', () => {
     expect(['X - Single', 'X - EP', 'X (Deluxe)', 'X'].map((t) => guessType(A('k', t)))).toEqual(['Single', 'EP', 'Deluxe', 'Album']);
