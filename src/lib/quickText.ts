@@ -1,4 +1,6 @@
 // Reading what was highlighted, for "Add to Archive". Used by the window and by api/_quick.ts.
+import { norm } from './util.js';
+
 export type Section = 'music' | 'movie' | 'tv' | 'game' | 'book';
 /** What you can add by hand. The first word of each menu line in the shortcut, too. */
 export const TYPES = ['Song', 'Album', 'EP', 'Mixtape', 'Collaboration', 'Artist', 'Book', 'Movie', 'TV', 'Game'] as const;
@@ -8,6 +10,9 @@ export const typeOf = (s: string) => TYPES.find((t) => t.toLowerCase() === s.tri
 /** Who a thing is by, in its own word; null when there's nobody to name. */
 export const MAKER: Record<ManualType, string | null> = { Song: 'Artists', Album: 'Artists', EP: 'Artists', Mixtape: 'Artists', Collaboration: 'Artists', Artist: null, Book: 'Authors', Movie: 'Director', TV: 'Creator', Game: 'Developer' };
 export const isMusic = (t: ManualType) => MAKER[t] === 'Artists';
+
+/** One title holds the other: a remix, a longer edition, or a name with its maker still on it. */
+export const alike = (a: string, b: string) => { const x = norm(a), y = norm(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
 
 const SITES: [RegExp, Section][] = [
   [/(^|\.)(albumoftheyear|rateyourmusic|pitchfork|genius|discogs|soundcloud|bandcamp|last|spotify|hotnewhiphop|hiphopdx|xxlmag|musicbrainz)\./, 'music'], [/^music\./, 'music'],

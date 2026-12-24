@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Added, Hit } from '../../api/_quick';
 import { supabase } from '../lib/db';
-import { guess, isMusic, MAKER, TYPES, type Manual, type ManualType } from '../lib/quickText';
+import { alike, guess, isMusic, MAKER, TYPES, type Manual, type ManualType } from '../lib/quickText';
 
 /*
  * The small window the Chrome extension opens (/quick?q=highlighted&t=page title&u=page address):
@@ -29,7 +29,7 @@ export default function Quick() {
   const search = useCallback(async (text: string) => {
     const n = ++run.current; setErr(''); setHits(null); setForm(text.trim() ? guess(text, page) : null); setOpen(false); if (!text.trim()) { setHits([]); return; }
     setBusy('search');
-    try { const r = await call<{ results: Hit[]; failed: string[] }>(`?${new URLSearchParams({ q: text, u: page })}`); if (n === run.current) { setHits(r.results); setFailed(r.failed); setOpen(!r.results.length); } }
+    try { const r = await call<{ results: Hit[]; failed: string[] }>(`?${new URLSearchParams({ q: text, u: page })}`); if (n === run.current) { setHits(r.results); setFailed(r.failed); const want = guess(text, page).title; setOpen(!r.results.some((h) => alike(h.title, want) || alike(h.by ?? '', want))); } }
     catch (e) { if (n === run.current) { setErr((e as Error).message); setOpen(true); } }
     finally { if (n === run.current) setBusy(''); }
   }, [page]);
