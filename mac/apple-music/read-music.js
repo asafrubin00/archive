@@ -19,7 +19,8 @@ function run() {
   const out = [...albums.values()].map(({ days, per, discs, ...a }) => {
     // Songs that came out early as singles have their own dates: the album's is the most common one, then the latest
     const d = Object.keys(days).sort((x, y) => days[y] - days[x] || (x < y ? 1 : -1))[0]; if (d) a.d = d;
-    if (Object.keys(per).length < discs || Object.values(per).reduce((x, y) => x + y, 0) > a.s.length) a.x = 1;
+    // Music counts the songs on each disc, or on some albums the whole album's on every disc
+    const n = Object.values(per), all = a.s.length >= n.reduce((x, y) => x + y, 0) || n.every((x) => x === a.s.length); if (n.length < discs || !all) a.x = 1;
     return a;
   });
   if (!wasOpen) app.quit();

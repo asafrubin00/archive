@@ -48,7 +48,7 @@ export function vault(env: Env, owner: string) {
     },
     async library(): Promise<Kept[] | null> { const b = await get('library.json.gz'); return b && JSON.parse(gunzipSync(b).toString('utf8')) as Kept[]; },
     cover: (k: string) => get(`covers/${k}.jpg`),
-    have,
+    hasCover: async (k: string) => (await fetch(at(`covers/${k}.jpg`), { method: 'HEAD', headers: h })).ok,
   };
 }
 
@@ -81,8 +81,7 @@ export async function readLibrary(query: URLSearchParams, auth: string | undefin
       found = all.filter((a) => a.r === rel.id || linked.has(appleName(a))); if (!found.length) found = all.filter(namedLike(rel));
     }
     found = found.sort((x, y) => y.s.length - x.s.length).slice(0, 12);
-    const covers = found.length ? await box.have() : new Set<string>();
-    return { status: 200, json: { albums: found.map((a) => describe(a, covers.has(albumKey(a)))) } };
+    return { status: 200, json: { albums: await Promise.all(found.map(async (a) => describe(a, await box.hasCover(albumKey(a))))) } };
   } catch (e) {
     console.error('Reading the Apple Music copy failed:', (e as Error).message);
     return { status: 502, json: { error: 'Couldn’t reach your Apple Music details. Try again.' } };
