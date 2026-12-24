@@ -1,0 +1,58 @@
+import { gzipSync } from 'node:zlib';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { matchLibrary, readAlbums, type AppleAlbumIn } from './_apple';
+import { apple } from './apple';
+
+const REL = (id: string, title: string, artist_credit: string, type = 'Album') => ({ id, title, artist_credit, type });
+const rels = [REL('a', 'Night Shift', 'Test Rapper'), REL('d', 'Night Shift (Deluxe)', 'Test Rapper', 'Deluxe'), REL('o', 'Night Shift', 'Other Person'), REL('s', 'Night Shift', 'Test Rapper', 'Stanfield'), REL('c', 'Pair Up', 'Test Rapper & Other Person', 'Collaboration')];
+const trks = [{ id: 't1', release_id: 'a', title: 'Clocking In' }, { id: 't2', release_id: 'a', title: 'Break Room (feat. Guest)' }];
+const by = (al: AppleAlbumIn[], aliases = [] as { name: string; aliases: string[] }[]) => Object.fromEntries(matchLibrary(al, rels, trks, aliases).map((r) => [r.id, r]));
+
+describe('lining up the library', () => {
+  it('finds the right release, adds up its songs, and leaves Stanfield alone', () => {
+    const r = by([{ t: 'Night Shift', a: 'Test Rapper', s: [['Clocking In', 5, 1, 100], ['Break Room', 2, 0, 200]] }]);
+    expect(Object.keys(r)).toEqual(['a']); expect(r.a).toMatchObject({ plays: 7, songs: 2, loved: 1, last_played: '1970-01-01T00:03:20.000Z', tracks: { t1: [5, 1, 100], t2: [2, 0, 200] } });
+  });
+  it('keeps the deluxe and other people’s albums apart', () => {
+    const r = by([{ t: 'Night Shift (Deluxe)', a: 'Test Rapper', s: [['X', 3, 0, 0]] }, { t: 'Night Shift', a: 'Other Person', s: [['Y', 4, 0, 0]] }]);
+    expect([r.d?.plays, r.o?.plays, r.a]).toEqual([3, 4, undefined]);
+  });
+  it('counts a single towards the album with that song, and lists what isn’t here', () => {
+    const r = by([{ t: 'Clocking In - Single', a: 'Test Rapper', s: [['Clocking In', 6, 0, 0]] }, { t: 'Unheard Of', a: 'Nobody', s: [['Z', 1, 0, 0]] }]);
+    expect(r.a).toMatchObject({ plays: 6, tracks: { t1: [6, 0, 0] } }); expect(Object.values(r).find((x) => !x.release_id)).toMatchObject({ title: 'Unheard Of', plays: 1 });
+  });
+  it('knows an artist by another name', () => { expect(by([{ t: 'Night Shift', a: 'T.R.', s: [['Q', 1, 0, 0]] }], [{ name: 'Test Rapper', aliases: ['T.R.'] }]).a?.plays).toBe(1); });
+  it('refuses the wrong shape', () => { for (const x of [null, {}, [{ t: 1 }], [{ t: 'a', a: 'b' }]]) expect(() => readAlbums(x)).toThrow(); });
+});
+
+describe('sending it', () => {
+  const ENV = { SUPABASE_URL: 'https://sb.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_x' }, CODE = `Bearer arc_${'x'.repeat(43)}`;
+  type Row = Record<string, unknown>; let saved: Row[]; let calls: string[]; let scope: string;
+  const send = (al: unknown, q = '', auth = CODE) => apple('POST', new URLSearchParams(q), { gz: gzipSync(JSON.stringify(al)).toString('base64') }, auth, ENV);
+  const lib = (n: number) => [{ t: 'Night Shift', a: 'Test Rapper', s: Array.from({ length: n }, (_, i) => [`Song ${i}`, 1, 0, 0]) }];
+  beforeEach(() => {
+    saved = []; calls = []; scope = 'apple';
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+      const u = new URL(input), t = u.pathname.split('/').pop()!, method = init.method ?? 'GET';
+      if (t === 'quick_codes') return Response.json(u.searchParams.get('scope') === `eq.${scope}` ? [{ owner: 'me' }] : []);
+      if (method !== 'GET') calls.push(`${method} ${t}`);
+      if (method === 'POST') { for (const r of JSON.parse(String(init.body)) as Row[]) { expect(r.owner).toBe('me'); saved = [...saved.filter((x) => x.id !== r.id), r]; } return new Response(null, { status: 201 }); }
+      expect(u.searchParams.get('owner')).toBe('eq.me');
+      if (method === 'DELETE') { const at = u.searchParams.get('synced_at')!.slice(3); saved = saved.filter((r) => String(r.synced_at) >= at); return new Response(null, { status: 204 }); }
+      return Response.json(Number(u.searchParams.get('offset')) ? [] : t === 'releases' ? rels : t === 'tracks' ? trks : t === 'apple_music' ? saved : []);
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  it('saves, and drops albums that have gone, touching nothing else', async () => {
+    saved = [{ id: 'gone', songs: 1, synced_at: '2020-01-01' }];
+    expect(await send(lib(3))).toMatchObject({ status: 200, json: { saved: true, plays: 3, matched: 1 } });
+    expect(saved.map((r) => r.id)).toEqual(['a']); expect(calls).toEqual(['POST apple_music', 'DELETE apple_music']);
+  });
+  it('changes nothing on a trial, or when too little comes through', async () => {
+    expect(await send(lib(3), 'try=1')).toMatchObject({ status: 200, json: { saved: false } });
+    saved = [{ id: 'a', songs: 10, synced_at: '2020-01-01' }]; expect((await send(lib(3))).status).toBe(409); expect((await send([])).status).toBe(409); expect(calls).toEqual([]);
+  });
+  it('needs a code made for this, and a readable library', async () => {
+    expect((await apple('POST', new URLSearchParams(), { gz: 'nope' }, CODE, ENV)).status).toBe(400); scope = 'quick'; expect((await send(lib(1))).status).toBe(401); expect(calls).toEqual([]);
+  });
+});

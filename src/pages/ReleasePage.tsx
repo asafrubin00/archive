@@ -11,6 +11,7 @@ import { PickRow, SelectButton, SelectionProvider } from '../components/Select';
 import { player, usePlayer } from '../lib/player';
 import TypeSelect from '../components/TypeSelect';
 import { CriticLines } from '../components/Critics';
+import { playsOf, useApple, useAppleSongs } from '../lib/apple';
 import { isAuto, type Src } from '../lib/critics';
 import { autoSplit, parseArtistCredit, splitNames } from '../lib/importSheet';
 import { fantanoSearch, mergeLinks } from '../lib/links';
@@ -44,6 +45,7 @@ function ReleaseView({ id }: { id: string }) {
   const [busy, setBusy] = useState('');
   const [embed, setEmbed] = useState<'apple' | 'youtube' | 'soundcloud' | null>(null);
   const [yt, setYt] = useState<Awaited<ReturnType<typeof youtubeSearch>> | null>(null);
+  const apple = useApple(); const songPlays = useAppleSongs([id]);
   const ps = usePlayer(); const playingId = ps.ids[ps.index];
   useEffect(() => { if (id) void st.loadReleaseTracks([id]); }, [id, st.loadReleaseTracks]);
 
@@ -118,7 +120,7 @@ function ReleaseView({ id }: { id: string }) {
   }
 
   const ae = appleEmbed(r.links.apple); const ye = youtubeEmbed(r.links.youtube); const se = soundcloudEmbed(r.links.soundcloud);
-  const relLabels = releaseLabels(ix, r.id);
+  const relLabels = releaseLabels(ix, r.id); const played = playsOf(ix, apple.of, r);
   /** Saving links: a new SoundCloud link also brings its cover if the release has none. */
   async function saveLinks(links: Release['links']) {
     setBusy('Saving links…');
@@ -164,6 +166,7 @@ function ReleaseView({ id }: { id: string }) {
           <div className="hero-meta">
             <span className="num">{r.date ? fmtDate(r.date) : r.year}</span>{relLabels.map((l) => <Link key={l.id} to={`/label/${l.id}`}>{l.name}</Link>)}
             {tracks.length > 0 && <span>{tracks.length} tracks</span>}
+            {played.plays > 0 && <span className="num" title={played.last ? `In Apple Music. Last played ${fmtDate(played.last.slice(0, 10))}` : 'In Apple Music'}>{played.plays.toLocaleString()} play{played.plays === 1 ? '' : 's'}</span>}
             <QuickRate type="release" id={r.id} />
           </div>
           <EditionLink release={r} />
@@ -230,7 +233,7 @@ function ReleaseView({ id }: { id: string }) {
                       {missing.length > 0 && <span className="muted">{feats.length || prods.length ? ' · ' : ''}not in library: {missing.map((n, j) => <span key={n}>{j ? ', ' : ''}{n}<button className="btn sm ghost" style={{ padding: '0 4px' }} title={`Add ${n} to your library and find all their features`} aria-label={`Add ${n} to library`} onClick={() => void addFeatured(n)}>+</button></span>)}</span>}
                     </div>}
                   </span>
-                  <span className="small muted num">{fmtMs(t.duration_ms)}</span>
+                  <span className="small muted num">{songPlays[t.id]?.[0] ? <span title="Plays in Apple Music" style={{ marginRight: 12 }}>{songPlays[t.id][0]} play{songPlays[t.id][0] === 1 ? '' : 's'}</span> : null}{fmtMs(t.duration_ms)}</span>
                   <span className="row" style={{ flexWrap: 'nowrap', gap: 2 }}><QuickRate type="track" id={t.id} /><AddToPlaylist trackIds={[t.id]} label="+" small /></span>
                 </PickRow>);
             })}</ol>

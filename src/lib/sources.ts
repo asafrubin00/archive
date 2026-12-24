@@ -1,5 +1,7 @@
 import { supabase } from './db';
+import { artistMatch, cleanTitle, dice, incompatible, stripSuffix, titleScore } from './match';
 import { norm } from './util';
+export { artistMatch, cleanTitle, incompatible, titleScore } from './match';
 import type { Links } from './types';
 
 /** Call one of the music APIs through our proxy (/api/ext). */
@@ -40,55 +42,9 @@ export const call = async <T,>(src: string, path: string, params?: Record<string
   }
 };
 
-// ——— Matching helpers ———
-const stripSuffix = (t: string) => t.replace(/\s*-\s*(single|ep)$/i, '').replace(/\s*[([](deluxe|explicit|remaster(ed)?|expanded)[^)\]]*[)\]]/gi, '').trim();
-// Edition tags that don't change which album it is…
-const EDITION = /\b(deluxe|expanded|remaster(ed)?|anniversary|special|bonus|explicit|collector'?s?|platinum|reissue|edition|super|complete|uncut|bonus tracks?)\b/i;
-// …and versions that are a different thing from the album itself
-const VARIANT = /\b(instrumentals?|acapellas?|a cappella|clean|edited|radio|live|remix(es)?|remixed|mixed|screwed|chopped|slowed|reverb|sped up|karaoke|demos?|tribute|covers?|commentary|interview|lo-?fi|piano|orchestral|unplugged|8-?bit|lullaby|reimagined)\b/i;
-const ROMAN = /\b(ii|iii|iv|vi|vii|viii|ix|xi|xii|xx)\b/g;
-/** Drop " - Single/EP", "(feat. …)" and edition-only brackets/suffixes; keep anything that makes it a different release. */
-export function cleanTitle(t: string) {
-  let s = t.replace(/\s*-\s*(single|ep)$/i, '');
-  s = s.replace(/\s*[([]([^)\]]*)[)\]]/g, (m, inner: string) => ((EDITION.test(inner) && !VARIANT.test(inner)) || /^\s*(feat|ft|with)\b/i.test(inner) ? '' : m));
-  s = s.replace(/\s+[-–—]\s+([^-–—]+)$/, (m, inner: string) => (EDITION.test(inner) && !VARIANT.test(inner) ? '' : m));
-  return s.trim();
-}
-/** True when two titles can't be the same release: a sequel number, a "Vol. 2", or an instrumental/live/clean version. */
-export function incompatible(cand: string, ours: string) {
-  const a = norm(cleanTitle(cand)), b = norm(cleanTitle(ours));
-  if (VARIANT.test(a) !== VARIANT.test(b)) return true;
-  const nums = (s: string) => [...(s.match(/\d+/g) ?? []), ...(s.match(ROMAN) ?? [])].join(',');
-  return nums(a) !== nums(b);
-}
-/** 1 = same title, 0.9 = same apart from a small typo; anything else is below the 0.85 bar. */
-export function titleScore(cand: string, ours: string) {
-  const x = norm(cleanTitle(cand)), y = norm(cleanTitle(ours));
-  if (!x || !y) return 0;
-  if (incompatible(cand, ours)) return 0;
-  const cx = x.replace(/\s+/g, '').replace(/^the/, ''), cy = y.replace(/\s+/g, '').replace(/^the/, '');
-  if (cx === cy) return 1;
-  if (cx.startsWith(cy) || cy.startsWith(cx)) return 0.6; // one title is the other plus extra words ("Tha Carter" vs "Tha Carter V")
-  const d = dice(cx, cy);
-  if (d >= 0.88 && Math.abs(cx.length - cy.length) <= 2) return 0.9; // typo-level difference, no extra words
-  return Math.min(d, 0.6);
-}
-/** Each name in a credit ("Future & Lil Uzi Vert" → future, lil uzi vert), plus the whole credit. */
-const creditNames = (s: string) => [s, ...s.split(/\s*(?:&|,|\+|\/|\bx\b|\bwith\b|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i)].map((p) => norm(p).replace(/^the /, '')).filter(Boolean);
-/** Same artist, or one of the names in a joint credit. Whole names only — "Future" is not "Future Hunger". */
-export const artistMatch = (a: string, b: string) => { const B = creditNames(b); return creditNames(a).some((x) => B.includes(x)); };
 // ——— Fuzzy matching (second pass) ———
 /** Lower-case, no accents, no punctuation or spaces, no leading "the", no edition suffixes. */
 export const compact = (s: string) => norm(stripSuffix(s)).replace(/^the /, '').replace(/\s+/g, '');
-function dice(a: string, b: string) {
-  if (a === b) return 1;
-  if (a.length < 2 || b.length < 2) return 0;
-  const grams = new Map<string, number>();
-  for (let i = 0; i < a.length - 1; i++) { const g = a.slice(i, i + 2); grams.set(g, (grams.get(g) ?? 0) + 1); }
-  let hit = 0;
-  for (let i = 0; i < b.length - 1; i++) { const g = b.slice(i, i + 2); const n = grams.get(g) ?? 0; if (n) { hit++; grams.set(g, n - 1); } }
-  return (2 * hit) / (a.length + b.length - 2);
-}
 /** 0–1 similarity that shrugs off spacing, hyphens, punctuation, "The" and small typos. */
 export function fuzzy(a: string, b: string) {
   const x = compact(cleanTitle(a)), y = compact(cleanTitle(b));

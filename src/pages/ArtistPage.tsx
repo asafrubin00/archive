@@ -1,5 +1,6 @@
 import { hasOwnTile, isDeluxe, isStanfield } from '../lib/editions';
 import { artistPhotos, type Photo } from '../lib/photos';
+import { playsOf, useApple } from '../lib/apple';
 import { arrange, SectionNav, SectionWrap, useSectionDrag } from '../components/Sections';
 import { ImagePicker } from '../components/ListBits';
 import { usePageState } from '../lib/nav';
@@ -63,6 +64,7 @@ function ArtistView({ id }: { id: string }) {
   const [addingRel, setAddingRel] = useState(false);
   const [addTo, setAddTo] = useState<{ id: string; title?: string } | null>(null); // the section whose + was pressed
   const [featBusy, setFeatBusy] = useState(false);
+  const apple = useApple();
   const cur = ix.artists.get(id!);
   const members = cur ? linkMembers(ix, groupMembers(cur)) : [];
   const memberOf = cur ? groupsOf(ix, cur.id) : [];
@@ -121,6 +123,7 @@ function ArtistView({ id }: { id: string }) {
   const labelsHere = artistLabels(ix, a.id);
   const rated = discog.map((r) => ix.ann.get(`release:${r.id}`)?.rating).filter(Boolean) as number[];
   const avg = rated.length ? rated.reduce((s, x) => s + x, 0) / rated.length : null;
+  const plays = discog.reduce((n, r) => n + playsOf(ix, apple.of, r).plays, 0);
   const concerts = data.concerts.filter((c) => c.artist_id === a.id);
   const save = (patch: Partial<Artist>) => upsert('artists', [{ ...a, ...patch, updated_at: now() }]);
 
@@ -189,6 +192,7 @@ function ArtistView({ id }: { id: string }) {
           <div className="hero-meta">
             {showCounts && <span>{discog.length} release{discog.length === 1 ? '' : 's'}</span>}
             {showCounts && produced.length > 0 && <span>{produced.length} song{produced.length === 1 ? '' : 's'} produced</span>}
+            {plays > 0 && <span className="num" title="Their releases, in Apple Music">{plays.toLocaleString()} play{plays === 1 ? '' : 's'}</span>}
             {ix.lastByArtist.get(a.id) && <span>Latest release {fmtDate(ix.lastByArtist.get(a.id))}</span>}
             {avg !== null && <span className="num">Your average {avg.toFixed(1)} ★ across {rated.length}</span>}
           </div>

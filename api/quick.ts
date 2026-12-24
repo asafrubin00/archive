@@ -6,18 +6,18 @@ import type { Env } from './ext.js';
  * GET  /api/quick?q=…&u=…   what matches, across music, books, movies, TV and games
  * POST /api/quick {key}     add one of them
  * Who's asking is either your sign-in (the /quick window) or a code from the quick_codes table (the shortcut).
- * A code can only do these two things. See supabase/007-quick.sql.
+ * A code can only do these two things (or, made for api/apple.ts, only that). See supabase/007-quick.sql and 008.
  */
 async function sha256(s: string) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join(''); }
 
-async function whoIs(auth: string | undefined, env: Env): Promise<{ owner: string; url: string; headers: Record<string, string> } | null> {
+export async function whoIs(auth: string | undefined, env: Env, scope: 'quick' | 'apple' = 'quick'): Promise<{ owner: string; url: string; headers: Record<string, string> } | null> {
   const url = env.SUPABASE_URL ?? env.VITE_SUPABASE_URL, anon = env.SUPABASE_ANON_KEY ?? env.VITE_SUPABASE_ANON_KEY, key = env.SUPABASE_SERVICE_ROLE_KEY;
   const token = auth?.match(/^Bearer\s+(\S+)$/i)?.[1]; if (!url || !anon || !token) return null;
   if (token.startsWith('arc_')) {
     if (!key || token.length < 40) return null;
     // New-style secret keys go in the apikey header only; old service_role keys are JWTs and go in both
     const headers: Record<string, string> = key.startsWith('eyJ') ? { apikey: key, Authorization: `Bearer ${key}` } : { apikey: key };
-    const r = await fetch(`${url}/rest/v1/quick_codes?select=owner&hash=eq.${await sha256(token)}`, { headers }); if (!r.ok) throw new Error(`Checking the code: ${r.status}`);
+    const r = await fetch(`${url}/rest/v1/quick_codes?select=owner&scope=eq.${scope}&hash=eq.${await sha256(token)}`, { headers }); if (!r.ok) throw new Error(`Checking the code: ${r.status}`);
     const [row] = (await r.json()) as { owner: string }[]; return row ? { owner: row.owner, url, headers } : null;
   }
   const headers = { apikey: anon, Authorization: `Bearer ${token}` };
