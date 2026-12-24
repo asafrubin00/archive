@@ -84,6 +84,7 @@ function Importer({ artist, list, onClose }: { artist?: Artist; list?: List; onC
   // Just imported from Apple Music first: those dates were Apple's, not yours
   const differ = useMemo(() => (found ?? []).filter((f) => f.differs).sort((x, y) => Number(y.release.source === 'apple_library') - Number(x.release.source === 'apple_library')), [found]);
   const fills = (tab === 'dates' ? differ : gaps ?? []).filter((f) => hit(f.release.title, f.release.artist_credit, f.item.t));
+  const sure = tab === 'dates' ? fills.filter((f) => !f.unsure) : fills; // a deluxe's date isn't the original's: those you tick one by one
   const artists = useMemo(() => {
     const w = words(q); if (!lib || !w.length || by) return [];
     const m = new Map<string, { name: string; n: number; out: number }>();
@@ -201,7 +202,7 @@ function Importer({ artist, list, onClose }: { artist?: Artist; list?: List; onC
           {by && !forList && <p className="small muted">This is what’s in your own Apple Music library. {st.ix.artistByName.has(norm(by[0])) ? <button type="button" className="btn ghost sm" onClick={() => go(`/artist/${st.ix.artistByName.get(norm(by[0]))!.id}?discography=1`)}>Look for the rest online</button> : 'Once these are in, you can look for the rest online.'}</p>}
         </> : tab === 'fill' || tab === 'dates' ? <>
           {!gaps ? <div className="muted">Checking what’s missing…</div> : <div className="ai-list">
-            {fills.length > 0 && <div className="dd-group ai-head"><span>{tab === 'dates' ? 'Archive has another date than your Apple Music' : 'In Archive, but missing something your Apple Music has'}</span>{pickAll(fills.map(key), 'all')}</div>}
+            {fills.length > 0 && <div className="dd-group ai-head"><span>{tab === 'dates' ? 'Archive has another date than your Apple Music' : 'In Archive, but missing something your Apple Music has'}</span>{pickAll(sure.map(key), sure.length === fills.length ? 'all' : '')}</div>}
             {fills.slice(0, shown).map((f) => <div key={key(f)} className={`ai-row${on.has(key(f)) ? ' on' : ''}`}><label><input type="checkbox" checked={on.has(key(f))} onChange={(e) => toggle([key(f)], e.target.checked)} /><LazyCover k={f.item.k} title={f.item.t} />
               <span className="ai-text"><strong>{f.release.title}</strong><span className="small muted">{f.release.artist_credit} · {f.differs ? `${fmtDate(f.was)} becomes ${when(f.item)}` : 'adds '}{!f.differs && f.parts.map((p) => (p === 'tracks' ? `${PART.tracks} (${s(f.item.n, 'song')})` : p === 'date' ? `${PART.date} (${when(f.item)})` : PART[p])).join(', ')}{f.unsure ? ` · ${f.unsure}` : ''}</span></span></label><Link className="small" to={`/release/${f.release.id}`}>Open</Link></div>)}
             {more(fills.length)}{!fills.length && <div className="muted" style={{ padding: 12 }}>{ws.length ? 'Nothing here matches that.' : tab === 'dates' ? 'Every date matches your Apple Music.' : 'Nothing’s missing that your Apple Music could fill in.'}</div>}</div>}
