@@ -1,3 +1,4 @@
+import { plainNote } from '../lib/noteFormat';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { coversOf } from '../lib/editions';
@@ -283,5 +284,5 @@ export function OldNotes({ type, id }: { type: EntityType; id: string }) {
   const { annotation } = useStore();
   const a = annotation(type, id);
   if (!a?.review && !a?.notes) return null;
-  return <div className="small muted" style={{ maxWidth: '68ch', whiteSpace: 'pre-wrap', margin: '0 0 16px' }}>{a.review}{a.review && a.notes ? '\n\n' : ''}{a.notes}</div>;
+  return <div className="small muted" style={{ maxWidth: '68ch', whiteSpace: 'pre-wrap', margin: '0 0 16px' }}>{plainNote(a.review)}{a.review && a.notes ? '\n\n' : ''}{a.notes}</div>;
 }

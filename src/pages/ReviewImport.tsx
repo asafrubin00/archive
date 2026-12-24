@@ -1,3 +1,4 @@
+import { noteFromText, plainNote } from '../lib/noteFormat';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Cover } from '../components/ui';
@@ -93,7 +94,7 @@ export default function ReviewImport() {
   const decision = (i: number): Choice | 'new' | 'dup' | 'none' => {
     const rid = target(i); if (!rid) return 'none';
     const ex = existing(rid); if (!ex) return 'new';
-    if (same(ex, rows[i].nr.text) || norm(ex).includes(norm(rows[i].nr.text))) return 'dup';
+    if (same(plainNote(ex), rows[i].nr.text) || norm(plainNote(ex)).includes(norm(rows[i].nr.text))) return 'dup';
     return choice[i] ?? 'append';
   };
   const counts = rows.reduce((m, _, i) => { const d = decision(i); m[d] = (m[d] ?? 0) + 1; return m; }, {} as Record<string, number>);
@@ -120,7 +121,7 @@ export default function ReviewImport() {
         const prev = byRelease.get(key);
         const cur = prev ?? ix.ann.get(key) ?? { id: key, entity_type: 'release' as const, entity_id: rid, favorite: false };
         const base = prev ? prev.review ?? '' : d === 'append' ? existing(rid) : '';
-        const review = base ? `${base}\n\n— ${nr.year ?? ''}\n${nr.text}`.trim() : nr.text;
+        const review = base ? `${base}\n\n— ${nr.year ?? ''}\n${noteFromText(nr.text)}`.trim() : noteFromText(nr.text);
         byRelease.set(key, { ...cur, review, updated_at: now() } as Annotation);
       }
       const out = [...byRelease.values()];
