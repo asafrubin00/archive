@@ -33,6 +33,12 @@ describe('lining up the library', () => {
 });
 
 describe('sending it', () => {
+  it('reads IV as 4, and takes the only album with that name when it has no songs listed yet', () => {
+    const more = [REL('h3', 'Tall Hats III', 'Test Rapper'), REL('h4', 'Tall Hats IV', 'Test Rapper'), REL('n', 'Slow Language 2', 'YSL'), REL('w', 'Testing', 'YSL')];
+    const tr = ['h3', 'h4'].flatMap((id) => ['One', 'Two', 'Three', 'Four'].map((title, i) => ({ id: `${id}${i}`, release_id: id, title })));
+    const run = (t: string, a: string) => matchLibrary([{ t, a, s: ['One', 'Two', 'Three', 'Four', 'Five'].map((x) => [x, 1, 0, 0]) }], [...rels, ...more], tr)[0].release_id;
+    expect([run('Tall Hats 4', 'Test Rapper'), run('Slow Language 2', 'Slow Life'), run('Testing', 'Someone')]).toEqual(['h4', 'n', null]);
+  });
   const ENV = { SUPABASE_URL: 'https://sb.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_x' }, CODE = `Bearer arc_${'x'.repeat(43)}`;
   type Row = Record<string, unknown>; let saved: Row[]; let calls: string[]; let scope: string;
   const send = (al: unknown, q = '', auth = CODE) => apple('POST', new URLSearchParams(q), { gz: gzipSync(JSON.stringify(al)).toString('base64') }, auth, ENV);

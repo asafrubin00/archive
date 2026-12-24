@@ -1,4 +1,4 @@
-import { artistMatch, cleanTitle, creditNames, titleScore } from '../src/lib/match.js';
+import { artistMatch, cleanTitle, creditNames, titleScore as scoreTitles } from '../src/lib/match.js';
 import { norm } from '../src/lib/util.js';
 
 /*
@@ -12,7 +12,12 @@ export interface Rel { id: string; title: string; type: string; artist_credit?: 
 export interface Trk { id: string; release_id?: string | null; title: string }
 export interface Row { id: string; release_id: string | null; title: string; artist: string; plays: number; songs: number; loved: number; last_played: string | null; tracks: Record<string, [number, number, number]> }
 
-const squash = (t: string) => norm(cleanTitle(t)).replace(/\s+/g, '').replace(/^the(?=.)/, '') || t.trim().toLowerCase();
+const ROMAN = ['', 'i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
+/** "Hitler Wears Hermes IV" and "Hitler Wears Hermes 4" are the same thing. */
+const digits = (t: string) => t.replace(/(?<=\S\s)(?:i{1,3}|iv|vi{0,3}|ix|x)(?=\s*(?:[([:]|$))/i, (r) => String(ROMAN.indexOf(r.toLowerCase())));
+const titleScore = (x: string, y: string) => scoreTitles(digits(x), digits(y));
+/** A title boiled down for comparing. */
+const squash = (t: string) => norm(digits(cleanTitle(t))).replace(/\s+/g, '').replace(/^the(?=.)/, '') || t.trim().toLowerCase();
 const isSingle = (t: string) => /\s-\ssingle$/i.test(t);
 const group = <T,>(rows: T[], keys: (r: T) => string[]) => { const m = new Map<string, T[]>(); for (const r of rows) for (const k of new Set(keys(r))) { const a = m.get(k); if (a) a.push(r); else m.set(k, [r]); } return m; };
 
@@ -55,6 +60,9 @@ export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Tr
       .sort((x, y) => y.like - x.like || titleScore(al.t, y.r.title) - titleScore(al.t, x.r.title))[0]?.r;
   };
 
+  // Nothing to compare songs with (none listed here yet), but it's the only release with that name, and not a one-word name
+  const byName = (al: AppleAlbumIn) => { const xs = byTitle.get(squash(al.t)) ?? []; return al.s.length > 4 && xs.length === 1 && !tracksOf.get(xs[0].id)?.length && /\S\s+\S/.test(cleanTitle(al.t)) ? xs[0] : undefined; };
+
   const out = new Map<string, Row>();
   const row = (id: string, release_id: string | null, title: string, artist: string) => { let r = out.get(id); if (!r) out.set(id, r = { id, release_id, title, artist, plays: 0, songs: 0, loved: 0, last_played: null, tracks: {} }); return r; };
   const count = (r: Row, s: AppleSong, trackId?: string) => {
@@ -69,7 +77,7 @@ export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Tr
     let rel = best((byTitle.get(squash(al.t)) ?? []).filter((r) => artistMatch(artist, r.artist_credit ?? '') && titleScore(al.t, r.title) >= 0.85));
     if (!rel) rel = best([...new Set(creditNames(artist).flatMap((n) => byArtist.get(n) ?? []))].filter((r) => titleScore(al.t, r.title) >= 0.85));
     rel ??= (own.get(squash(al.t)) ?? []).find((r) => artistMatch(artist, r.artist_credit ?? ''));
-    if (!rel && (rel = bySongs(al, artist))) guessed?.push(`${al.a}: ${al.t} = ${rel.artist_credit}: ${rel.title}`);
+    if (!rel && (rel = bySongs(al, artist) ?? byName(al))) guessed?.push(`${al.a}: ${al.t} = ${rel.artist_credit}: ${rel.title}`);
     if (rel) {
       const mine = new Map((tracksOf.get(rel.id) ?? []).map((t) => [squash(t.title), t.id]));
       const r = row(rel.id, rel.id, rel.title, rel.artist_credit ?? al.a);

@@ -94,8 +94,8 @@ export function LinkIcons({ links, onEdit }: { links: Links; onEdit?: () => void
   );
 }
 
-/** A ⋯ button that opens a short menu of less-used actions. Closes when you click anywhere else. */
-export function MoreMenu({ children, label = '⋯' }: { children: ReactNode; label?: ReactNode }) {
+/** Closes a small menu when you click anywhere else or press Escape. */
+function useMenu() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -105,10 +105,27 @@ export function MoreMenu({ children, label = '⋯' }: { children: ReactNode; lab
     document.addEventListener('mousedown', close); document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
   }, [open]);
+  return { open, setOpen, ref };
+}
+
+/** A ⋯ button that opens a short menu of less-used actions. Closes when you click anywhere else. */
+export function MoreMenu({ children, label = '⋯' }: { children: ReactNode; label?: ReactNode }) {
+  const { open, setOpen, ref } = useMenu();
   return (
     <div className="more-menu" ref={ref}>
       <button className="btn" aria-label="More actions" aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
       {open && <div className="more-pop" onClick={(e) => { if ((e.target as HTMLElement).closest('button')) setOpen(false); }}>{children}</div>}
+    </div>
+  );
+}
+
+/** A drop-down that stays open while you tick things in it. */
+export function Popover({ children, label, on }: { children: ReactNode; label: string; on?: boolean }) {
+  const { open, setOpen, ref } = useMenu();
+  return (
+    <div className="more-menu" ref={ref}>
+      <button type="button" className={`btn${on ? ' on' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>{label} <span aria-hidden>▾</span></button>
+      {open && <div className="more-pop tall">{children}</div>}
     </div>
   );
 }
