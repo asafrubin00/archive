@@ -1,22 +1,16 @@
 import { useEffect, useState } from 'react';
 import type { LibraryAlbum } from '../../api/_appleLibrary';
-import { supabase } from '../lib/db';
+import { askApple as ask } from '../lib/appleImport';
 import { storeImage } from '../lib/images';
 import { useStore } from '../lib/store';
 import type { Release } from '../lib/types';
 import { now } from '../lib/util';
 import { Cover, fmtDate, fmtMs, Modal } from './ui';
 
-async function ask<T>(query: Record<string, string>): Promise<T> {
-  const token = supabase ? (await supabase.auth.getSession()).data.session?.access_token : '';
-  const r = await fetch(`/api/apple?${new URLSearchParams(query)}`, { headers: { Authorization: `Bearer ${token ?? ''}` } });
-  const j = (await r.json().catch(() => ({}))) as T & { error?: string }; if (!r.ok) throw new Error(j.error ?? 'Couldn’t reach your Apple Music details'); return j;
-}
-
 type Part = 'cover' | 'tracks' | 'date';
 
 /** "Get from Apple Music": cover, songs and date from your own Music library, as last sent by the Mac. Nothing is searched for online. */
-export function FromApple({ release: r, trackCount, onClose }: { release: Release; trackCount: number; onClose: () => void }) {
+export function FromApple({ release: r, trackCount, onClose, onMore }: { release: Release; trackCount: number; onClose: () => void; /** to the whole library's import */ onMore?: () => void }) {
   const st = useStore();
   const [q, setQ] = useState(''); const [albums, setAlbums] = useState<LibraryAlbum[] | null>(null); const [error, setError] = useState('');
   const [pick, setPick] = useState<LibraryAlbum | null>(null); const [art, setArt] = useState<Record<string, string>>({});
@@ -77,7 +71,7 @@ export function FromApple({ release: r, trackCount, onClose }: { release: Releas
         {when(pick) && (pick.date ? pick.date !== r.date : !r.date && pick.year !== r.year) && row('date', 'Release date', when(pick), !!(r.date || r.year) && `Replaces ${r.date ? fmtDate(r.date) : r.year}`)}
         <ol className="small muted" style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, maxHeight: 190, overflowY: 'auto' }}>{pick.tracks.map((t, i) => <li key={i} style={{ padding: '2px 0' }}>{discs > 1 && `${t.disc}-`}{t.number}. {t.title}{t.ms ? ` · ${fmtMs(t.ms)}` : ''}</li>)}</ol>
       </div>}
-      <div className="row" style={{ marginTop: 16 }}><span className="spacer" /><button type="button" className="btn" disabled={busy} onClick={onClose}>Cancel</button>
+      <div className="row" style={{ marginTop: 16 }}>{onMore && <button type="button" className="btn ghost" disabled={busy} onClick={onMore}>Import something else…</button>}<span className="spacer" /><button type="button" className="btn" disabled={busy} onClick={onClose}>Cancel</button>
         <button type="button" className="btn primary" disabled={busy || !pick || !(on.cover || on.tracks || on.date)} onClick={() => void use()}>{busy ? 'Saving…' : 'Use what’s ticked'}</button></div>
     </Modal>
   );

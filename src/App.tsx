@@ -8,6 +8,8 @@ import { seedAppleArtist } from './lib/sources';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Cover } from './components/ui';
+import { ImportApple } from './components/ImportApple';
+import { NewVersion } from './components/NewVersion';
 import Player from './components/Player';
 import { usePlayer } from './lib/player';
 import { adapter, missingColumns, missingTables, mode, supabase } from './lib/db';
@@ -120,7 +122,8 @@ function Shell() {
     linkQueue.configure({
       getArtist: (id) => ix.artists.get(id), getRelease: (id) => ix.releases.get(id),
       releaseArtistName: (r) => releaseArtists(ix, r.id)[0]?.name ?? r.artist_credit ?? '',
-      saveArtist: (a) => upsert('artists', [a]), saveRelease: (r) => upsert('releases', [r]), setReleaseLabels,
+      // Deleted or undone while it was being looked up: don't bring it back
+      saveArtist: async (a) => { if (ix.artists.has(a.id)) await upsert('artists', [a]); }, saveRelease: async (r) => { if (ix.releases.has(r.id)) await upsert('releases', [r]); }, setReleaseLabels: async (id, names) => { if (ix.releases.has(id)) await setReleaseLabels(id, names); },
       existingTracks: (id) => adapter.tracksForReleases([id]), saveTracks: saveTracksQuiet, replaceTracklist, refreshLabels,
       findMembers: (a) => fetchMembers(ix, a),
     });
@@ -159,10 +162,12 @@ function Shell() {
         <div className="small muted" style={{ padding: '0 8px' }}>{mode === 'local' ? 'Saved in this browser only' : 'Synced to your account'}</div>
       </aside>
       <div className="main">
+        <NewVersion />
         <header className="topbar">
           <button className="btn menu-btn" onClick={() => setMenu(true)} aria-label="Open menu">Menu</button>
           <NavButtons /><CriticAutoRefresh />
           {media ? <MediaSearch kind={media} /> : <GlobalSearch />}
+          {!media && !loading && !error && <ImportApple />}
           <span className="spacer" />
           {media && <FillStatus kind={media} />}<QueueStatus />
         </header>
