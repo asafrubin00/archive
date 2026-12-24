@@ -1,9 +1,10 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { proxy } from './api/ext';
+import { apple } from './api/apple';
 import { quick } from './api/quick';
 
-// Serves /api/ext and /api/quick in local dev the same way the Vercel functions do in production.
+// Serves /api/ext, /api/quick and /api/apple in local dev the same way the Vercel functions do in production.
 function devApi(env: Record<string, string>): Plugin {
   return {
     name: 'dev-api',
@@ -14,9 +15,9 @@ function devApi(env: Record<string, string>): Plugin {
         res.setHeader('Content-Type', out.type);
         res.end(out.body);
       });
-      server.middlewares.use('/api/quick', async (req, res) => {
+      for (const [path, run] of [['/api/quick', quick], ['/api/apple', apple]] as const) server.middlewares.use(path, async (req, res) => {
         let body = ''; for await (const c of req) body += c;
-        const out = await quick(req.method ?? 'GET', new URLSearchParams(req.url?.split('?')[1] ?? ''), body ? JSON.parse(body) : null, req.headers.authorization, env);
+        const out = await run(req.method ?? 'GET', new URLSearchParams(req.url?.split('?')[1] ?? ''), body ? JSON.parse(body) : null, req.headers.authorization, env);
         res.statusCode = out.status; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(out.json));
       });
     },

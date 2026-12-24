@@ -18,6 +18,7 @@ import Artists from './pages/Artists';
 import Charts from './pages/Charts';
 import Concerts from './pages/Concerts';
 import Find from './pages/Find';
+import Listening from './pages/Listening';
 import Library from './pages/Library';
 import ListPage, { Lists } from './pages/Lists';
 import ReleasePage from './pages/ReleasePage';
@@ -138,7 +139,7 @@ function Shell() {
   const toReview = useMemo(() => { const t = new Date().toISOString().slice(0, 10); return data.releases.filter((r) => needsReview(r, t)).length; }, [data.releases]);
   const nav: [string, string, number | null][] = [
     ['/library', 'Library', data.releases.length], ['/artists', 'Artists', artistsShown],
-    ['/producers', 'Producers', producers], ['/labels', 'Labels', data.labels.length], ['/lists', 'Lists', data.lists.filter((l) => l.kind !== 'folder').length], ['/charts', 'Charts', null],
+    ['/producers', 'Producers', producers], ['/labels', 'Labels', data.labels.length], ['/lists', 'Lists', data.lists.filter((l) => l.kind !== 'folder').length], ['/charts', 'Charts', null], ['/listening', 'Listening', null],
     ['/concerts', 'Concerts', data.concerts.length],
   ];
   return (
@@ -181,6 +182,7 @@ function Shell() {
               <Route path="/lists" element={<Lists />} />
               <Route path="/list/:id" element={<ListPage />} />
               <Route path="/charts" element={<Charts />} />
+              <Route path="/listening" element={<Listening />} />
               <Route path="/concerts" element={<Concerts />} />
               <Route path="/find" element={<Find />} />
               <Route path="/review" element={<Review />} />

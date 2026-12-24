@@ -1,3 +1,4 @@
+import { playsOf, useApple } from '../lib/apple';
 import { useMemo, useRef, useState } from 'react';
 import { hasOwnTile, isStanfield, linkEditions } from '../lib/editions';
 import ExportDialog from '../components/ExportDialog';
@@ -59,6 +60,8 @@ export default function Library() {
   const typeCounts = useMemo(() => { const c: Record<string, number> = {}; for (const r of data.releases) c[r.type] = (c[r.type] ?? 0) + 1; return c; }, [data.releases]);
   const presentTypes = useMemo(() => { const s = new Set(data.releases.map((r) => r.type)); return [...RELEASE_TYPES.filter((t) => s.has(t)), ...[...s].filter((t) => !RELEASE_TYPES.includes(t))]; }, [data.releases]);
 
+  const apple = useApple();
+  const plays = useMemo(() => (sort === 'plays' ? new Map(data.releases.map((r) => [r.id, playsOf(ix, apple.of, r).plays])) : null), [sort, data.releases, ix, apple.of]);
   const rows = useMemo(() => {
     const q = norm(get('q'));
     const yFrom = Number(get('from')) || 0, yTo = Number(get('to')) || 9999;
@@ -102,6 +105,7 @@ export default function Library() {
     const cmp: Record<string, (a: typeof out[0], b: typeof out[0]) => number> = {
       'date-desc': (a, b) => (b.date ?? `${b.year ?? 0}`).localeCompare(a.date ?? `${a.year ?? 0}`),
       'date-asc': (a, b) => (a.date ?? `${a.year ?? 9999}`).localeCompare(b.date ?? `${b.year ?? 9999}`),
+      plays: (a, b) => (plays?.get(b.id) ?? 0) - (plays?.get(a.id) ?? 0) || (b.year ?? 0) - (a.year ?? 0),
       rating: (a, b) => rv(b.id) - rv(a.id) || (b.year ?? 0) - (a.year ?? 0),
       p4k: (a, b) => (pk(b.id) ?? -1) - (pk(a.id) ?? -1) || (b.year ?? 0) - (a.year ?? 0),
       drop: (a, b) => (fz(b.id) ?? -1) - (fz(a.id) ?? -1) || (b.year ?? 0) - (a.year ?? 0),
@@ -112,10 +116,10 @@ export default function Library() {
     };
     out.sort(cmp[sort] ?? cmp['date-desc']);
     if (!rev) return out;
-    const has = (r: typeof out[0]) => (sort === 'rating' ? rv(r.id) > 0 : sort === 'p4k' ? pk(r.id) != null : sort === 'drop' ? fz(r.id) != null : sort.startsWith('date') ? !!(r.date || r.year) : true);
+    const has = (r: typeof out[0]) => (sort === 'rating' ? rv(r.id) > 0 : sort === 'plays' ? !!plays?.get(r.id) : sort === 'p4k' ? pk(r.id) != null : sort === 'drop' ? fz(r.id) != null : sort.startsWith('date') ? !!(r.date || r.year) : true);
     return [...out.filter(has).reverse(), ...out.filter((r) => !has(r))];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.releases, ix, sp, producersByRelease]);
+  }, [data.releases, ix, sp, producersByRelease, plays]);
 
   // Bulk edit: Select (or ⌘/Ctrl-click), tick, shift-click for a range, act from the bar at the bottom
   const items = useMemo(() => rows.map((r) => ({ type: 'release' as const, id: r.id })), [rows]);
@@ -141,7 +145,7 @@ export default function Library() {
             {!filters && hiddenActive > 0 && <button type="button" className="btn ghost" onClick={clear}>Clear filters</button>}
             <span className="spacer" />
             <SortSelect value={sort} onChange={(v) => { const n = new URLSearchParams(sp); if (v === 'date-desc') n.delete('sort'); else n.set('sort', v); n.delete('rev'); setSp(n, { replace: true }); }} rev={rev} onRev={(r) => set('rev', r ? '1' : null)}
-              options={[['date-desc', 'Release date'], ['rating', 'Your rating'], ['p4k', 'Pitchfork score'], ['drop', 'Fantano score'], ['artist', 'Artist A–Z'], ['title', 'Title A–Z'], ['added', 'Recently added']]} />
+              options={[['date-desc', 'Release date'], ['rating', 'Your rating'], ...(apple.rows.length ? [['plays', 'Most played'] as [string, string]] : []), ['p4k', 'Pitchfork score'], ['drop', 'Fantano score'], ['artist', 'Artist A–Z'], ['title', 'Title A–Z'], ['added', 'Recently added']]} />
             <div className="seg" role="group" aria-label="View">
               <button className={view === 'grid' ? 'on' : ''} onClick={() => set('view', null)}>Covers</button>
               <button className={view === 'table' ? 'on' : ''} onClick={() => set('view', 'table')}>Table</button></div>

@@ -129,7 +129,8 @@ describe('who can add', () => {
   const hash = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   it('takes a sign-in or a known code, and nothing else', async () => {
     expect((await put('movie:1', '')).status).toBe(401); expect((await put('movie:1', 'Bearer someone')).status).toBe(401); expect((await put('movie:1', `Bearer ${CODE}`)).status).toBe(401); expect(db.md_items).toHaveLength(0);
-    db.quick_codes.push({ id: 'c', owner: OWNER, hash: await hash(CODE) }); expect((await put('movie:1', `Bearer ${CODE}`)).status).toBe(200); expect(db.md_items[0].owner).toBe(OWNER);
+    db.quick_codes.push({ id: 'c', owner: OWNER, scope: 'apple', hash: await hash(CODE) }); expect((await put('movie:1', `Bearer ${CODE}`)).status).toBe(401); // a code for something else
+    db.quick_codes[0].scope = 'quick'; expect((await put('movie:1', `Bearer ${CODE}`)).status).toBe(200); expect(db.md_items[0].owner).toBe(OWNER);
   });
   it('refuses keys it didn’t hand out', async () => { for (const k of ['', 'movie:1/../2', 'album:1,2', 'book:../x', 'person:3', 'album:999', null, { a: 1 }]) expect((await put(k)).status).toBe(404); });
 });

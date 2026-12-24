@@ -1,0 +1,65 @@
+import { gunzipSync } from 'node:zlib';
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { matchLibrary, readAlbums, type Rel, type Trk } from './_apple.js';
+import type { Env } from './ext.js';
+import { whoIs } from './quick.js';
+
+/*
+ * POST /api/apple {gz}   the Mac's Music library (albums → songs, plays, favourites), gzipped and base64'd
+ *      add ?try=1        works everything out and says how it went, but saves nothing
+ * Replaces the apple_music table and touches nothing else. Who's asking is your sign-in, or a code made for this job.
+ */
+type Json = { status: number; json: unknown };
+const MAX = 60e6;
+
+export async function apple(method: string, query: URLSearchParams, body: unknown, auth: string | undefined, env: Env): Promise<Json> {
+  if (method !== 'POST') return { status: 405, json: { error: 'Not allowed' } };
+  try {
+    const who = await whoIs(auth, env, 'apple'); if (!who) return { status: 401, json: { error: 'Not allowed: this code is wrong or has been switched off' } };
+    let albums;
+    try { albums = readAlbums(JSON.parse(gunzipSync(Buffer.from(String((body as { gz?: unknown } | null)?.gz ?? ''), 'base64'), { maxOutputLength: MAX }).toString('utf8'))); }
+    catch (e) { return { status: 400, json: { error: `Couldn't read that library: ${(e as Error).message}` } }; }
+
+    const owner = `eq.${who.owner}`;
+    const call = async (table: string, params: Record<string, string>, init: RequestInit = {}) => {
+      const r = await fetch(`${who.url}/rest/v1/${table}?${new URLSearchParams(params)}`, { ...init, headers: { ...who.headers, 'Content-Type': 'application/json', ...(init.headers as Record<string, string>) } });
+      if (!r.ok) throw new Error(`${table}: ${r.status} ${(await r.text()).slice(0, 200)}`);
+      return r;
+    };
+    const page = async <T,>(table: string, select: string, from: number) => (await call(table, { select, owner, order: 'id', limit: '1000', offset: String(from) })).json() as Promise<T[]>;
+    /** Eight pages at a time until one comes back short. */
+    const all = async <T,>(table: string, select: string) => {
+      const rows: T[] = [];
+      for (let from = 0; ; from += 8000) {
+        const got = await Promise.all(Array.from({ length: 8 }, (_, i) => page<T>(table, select, from + i * 1000)));
+        rows.push(...got.flat()); if (got.some((g) => g.length < 1000)) return rows;
+      }
+    };
+    const before = await all<{ id: string; songs: number }>('apple_music', 'id,songs');
+    const songs = albums.reduce((n, a) => n + a.s.length, 0), had = before.reduce((n, r) => n + r.songs, 0);
+    // The Music app can hand over next to nothing while it's still opening or signed out: keep what's here
+    if (!songs || songs < had / 2) return { status: 409, json: { error: `Only ${songs} songs came through (there were ${had}), so nothing was changed` } };
+
+    const [releases, tracks, artists] = await Promise.all([all<Rel>('releases', 'id,title,type,artist_credit'), all<Trk>('tracks', 'id,release_id,title'), all<{ name: string; aliases: string[] }>('artists', 'name,aliases')]);
+    const rows = matchLibrary(albums, releases, tracks, artists);
+    const inArchive = rows.filter((r) => r.release_id), sum = (xs: typeof rows) => xs.reduce((n, r) => n + r.plays, 0);
+    const missing = rows.filter((r) => !r.release_id).sort((a, b) => b.plays - a.plays);
+    const result = { songs, plays: sum(rows), matched: inArchive.length, matchedPlays: sum(inArchive), missing: missing.length };
+    if (query.get('try')) return { status: 200, json: { ...result, saved: false, top: missing.slice(0, 40).map((r) => `${r.artist}: ${r.title} (${r.plays})`) } };
+
+    const synced_at = new Date().toISOString();
+    for (let i = 0; i < rows.length; i += 500) await call('apple_music', { on_conflict: 'owner,id' }, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows.slice(i, i + 500).map((r) => ({ ...r, owner: who.owner, synced_at }))) });
+    // Albums that have left the library
+    await call('apple_music', { owner, synced_at: `lt.${synced_at}` }, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+    return { status: 200, json: { ...result, saved: true } };
+  } catch (e) {
+    console.error('Apple Music update failed:', (e as Error).message);
+    return { status: 502, json: { error: 'Something went wrong, so your play counts may not be up to date. It tries again next time.' } };
+  }
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const out = await apple(req.method ?? 'GET', new URLSearchParams(req.url?.split('?')[1] ?? ''), req.body, req.headers.authorization, process.env);
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(out.status).json(out.json);
+}
