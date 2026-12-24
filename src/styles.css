@@ -285,6 +285,12 @@ details summary { cursor: pointer; }
 .sec-toggle .h-sec { margin: 0; }
 .sec-toggle .caret { width: 12px; color: var(--muted); font-size: 14px; }
 .sec-toggle:hover .h-sec { text-decoration: underline; text-underline-offset: 4px; }
+.sec-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.sec-head .grid-toggle, .page-sec .sec-head .h-sec { margin: 0; }
+.sec-add { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: none; color: var(--muted); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+.sec-add:hover, .sec-add:focus-visible { border-color: var(--accent); color: var(--accent); }
+@media (hover: none) { .sec-add { width: 32px; height: 32px; } }
+.sec-more { margin-top: 24px; }
 .credit-head .input.sm { padding: 4px 9px; font-size: 14px; width: 220px; }
 .credit-table { table-layout: fixed; min-width: 960px; margin-top: 6px; font-size: 14px; }
 .credit-table td { padding: 4px 8px; }

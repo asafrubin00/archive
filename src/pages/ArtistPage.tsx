@@ -15,6 +15,7 @@ import { artistLabels, norm, shownInArtists, trackArtists, useStore } from '../l
 import { useEdits } from '../lib/edits';
 import { ReleaseForm } from './ReleasePage';
 import { CreditSection, releaseRow, rowItem, trackRow, type CreditRow } from '../components/CreditTable';
+import { AddConcert, AddExec, AddSong } from '../components/AddCredit';
 import BulkBar from '../components/BulkBar';
 import { PickTile, SelectButton, SelectionProvider, type Item } from '../components/Select';
 import { SortSelect, usePref, flip } from '../components/controls';
@@ -31,17 +32,21 @@ const COVERS: [string, string[]][] = [
 const LISTS: Record<'singles' | 'leaks' | 'guest', string> = { singles: 'Single', leaks: 'Leak', guest: 'Guest Appearance' };
 
 /** A heading of covers (Albums, Mixtapes…) you can fold away; open unless you've closed it, remembered across artists. */
-function GridSection({ name, count, children }: { name: string; count?: number; children: React.ReactNode }) {
+function GridSection({ name, count, add, children }: { name: string; count?: number; add?: React.ReactNode; children: React.ReactNode }) {
   const [open, setOpen] = usePref(`artist.grid.${name}`, true);
   return (
     <section>
+      <div className="sec-head">
       <button type="button" className="sec-toggle grid-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="caret" aria-hidden>{open ? '▾' : '▸'}</span><span className="h-sec">{name}</span>{count !== undefined && <span className="muted">{count}</span>}
-      </button>
+      </button>{add}</div>
       {open && children}
     </section>
   );
 }
+
+/** The + beside a heading: adds something to that section. */
+const Plus = ({ name, onClick }: { name: string; onClick: () => void }) => <button type="button" className="sec-add" title={`Add to ${name}`} aria-label={`Add to ${name}`} onClick={onClick}>+</button>;
 
 /** Keyed by artist, so Details, Deluxe view and any reordering start fresh on each artist. */
 export default function ArtistPage() { const { id } = useParams(); return <ArtistView key={id} id={id!} />; }
@@ -56,6 +61,7 @@ function ArtistView({ id }: { id: string }) {
   const [editing, setEditing] = useState(false);
   const [disco, setDisco] = useState(false);
   const [addingRel, setAddingRel] = useState(false);
+  const [addTo, setAddTo] = useState<{ id: string; title?: string } | null>(null); // the section whose + was pressed
   const [featBusy, setFeatBusy] = useState(false);
   const cur = ix.artists.get(id!);
   const members = cur ? linkMembers(ix, groupMembers(cur)) : [];
@@ -135,12 +141,15 @@ function ArtistView({ id }: { id: string }) {
     { id: 'Singles', name: 'Singles', list: { id: 'singles', rows: singles.map((r) => releaseRow(ix, r)), onOpen: load(singles) } },
     { id: 'Leaks', name: 'Leaks', list: { id: 'leaks', rows: leaks.map((r) => releaseRow(ix, r)), onOpen: load(leaks) } },
     { id: 'Appearances', name: 'Appearances', list: { id: 'appearances', rows: apRows, onOpen: load(guest) } },
-    { id: 'Seen live', name: 'Seen live', node: concerts.length > 0 && <><h2 className="h-sec">Seen live</h2>
-      {concerts.map((c) => <div key={c.id} className="row" style={{ padding: '4px 0' }}><span className="num muted">{fmtDate(c.date)}</span><strong>{c.tour}</strong><span className="muted">{c.venue}, {c.location}</span></div>)}</> },
+    { id: 'Seen live', name: 'Seen live', node: concerts.length > 0 && <><div className="sec-head"><h2 className="h-sec">Seen live</h2><Plus name="Seen live" onClick={() => setAddTo({ id: 'Seen live' })} /></div>
+      {concerts.map((c) => <div key={c.id} className="row" style={{ padding: '4px 0' }}><span className="num muted">{fmtDate(c.date)}</span><strong>{c.tour}</strong><span className="muted">{[c.venue, c.location].filter(Boolean).join(', ')}</span></div>)}</> },
   ];
   // Deluxe view: every deluxe they have in one place, wherever else it's shown
   if (deluxe) usual.splice(grouped ? 2 : 1, 0, { id: 'Deluxe editions', name: 'Deluxe editions', covers: inOrder(deluxes) });
   const there = usual.filter((s) => s.covers?.length || s.list?.rows.length || s.node);
+  const empty = usual.filter((s) => !there.includes(s) && s.id !== 'All releases');
+  // What a new release in a section is. Sections of your own types are named after the type.
+  const typeFor = (sec: string) => COVERS.find(([n]) => n === sec)?.[1][0] ?? ({ Singles: LISTS.singles, Leaks: LISTS.leaks, 'Deluxe editions': 'Deluxe', 'All releases': 'Album' } as Record<string, string>)[sec] ?? sec;
   const usualIds = there.map((s) => s.id);
   const ids = arrange(usualIds, order);
   const sections = ids.map((x) => there.find((s) => s.id === x)!);
@@ -239,10 +248,12 @@ function ArtistView({ id }: { id: string }) {
             {sections.length > 1 && <SectionNav sections={sections} onOrder={setOrder} onReset={moved ? () => setOrder(null) : undefined} />}
             <div className="artist-secs">{sections.map((s) => { const picks = s.covers?.map((r) => ({ type: 'release' as const, id: r.id })) ?? []; return (
               <SectionWrap key={s.id} id={s.id} name={s.name} ids={ids} drag={drag} onOrder={setOrder}>
-                {s.covers ? <GridSection name={s.name} count={showCounts ? s.covers.length : undefined}>
+                {s.covers ? <GridSection name={s.name} count={showCounts ? s.covers.length : undefined} add={<Plus name={s.name} onClick={() => setAddTo({ id: s.id })} />}>
                   <div className="grid tight">{s.covers.map((r, i) => <PickTile key={r.id} item={picks[i]} order={picks}><ReleaseTile r={r} showArtist={r.artist_credit !== a.name} /></PickTile>)}</div>
-                </GridSection> : s.list ? <CreditSection id={s.list.id} title={s.name} rows={s.list.rows} onOpen={s.list.onOpen} /> : s.node}
-              </SectionWrap>); })}</div>
+                </GridSection> : s.list ? <CreditSection id={s.list.id} title={s.name} rows={s.list.rows} onOpen={s.list.onOpen} add={<Plus name={s.name} onClick={() => setAddTo({ id: s.id })} />} /> : s.node}
+              </SectionWrap>); })}
+              {empty.length > 0 && <select className="select bare muted sec-more" aria-label="Add to a section that's empty" value="" onChange={(e) => setAddTo({ id: e.target.value })}>
+                <option value="" disabled>+ Add to another section</option>{empty.map((s) => <option key={s.id}>{s.name}</option>)}</select>}</div>
           </div>
           <div style={{ marginTop: 40 }}><button className="btn danger" onClick={async () => { if (confirm(`Delete ${a.name}? Their releases stay in your library.`)) { await st.deleteArtist(a.id); nav('/artists'); } }}>Delete artist</button></div>
         </div>
@@ -252,6 +263,14 @@ function ArtistView({ id }: { id: string }) {
       {photo && <PhotoPicker artist={a} onClose={() => setPhoto(false)} onSave={(patch) => save(patch)} />}
       {editing && <ArtistForm artist={a} onClose={() => setEditing(false)} />}
       {addingRel && <ReleaseForm defaults={{ artist_credit: a.name }} onClose={() => setAddingRel(false)} />}
+      {addTo && (() => {
+        const close = () => setAddTo(null);
+        if (addTo.id === 'Appearances' || addTo.id === 'Production') return <AddSong artist={a} role={addTo.id === 'Production' ? 'producer' : 'featured'} onClose={close} />;
+        if (addTo.id === 'Seen live') return <AddConcert artist={a} onClose={close} />;
+        if (addTo.id === 'Executive producer') return addTo.title === undefined ? <AddExec artist={a} onClose={close} onNew={(title) => setAddTo({ id: addTo.id, title })} />
+          : <ReleaseForm stay execs={a.name} defaults={{ title: addTo.title }} onClose={close} />;
+        return <ReleaseForm stay defaults={{ artist_credit: a.name, type: typeFor(addTo.id) }} onClose={close} />;
+      })()}
       {disco && <DiscographyImporter artist={a} onClose={() => setDisco(false)} />}
       {merging && <MergeArtist artist={a} onClose={() => setMerging(false)} />}
       <BulkBar />
