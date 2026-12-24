@@ -22,6 +22,13 @@ describe('lining up the library', () => {
     expect(r.a).toMatchObject({ plays: 6, tracks: { t1: [6, 0, 0] } }); expect(Object.values(r).find((x) => !x.release_id)).toMatchObject({ title: 'Unheard Of', plays: 1 });
   });
   it('knows an artist by another name', () => { expect(by([{ t: 'Night Shift', a: 'T.R.', s: [['Q', 1, 0, 0]] }], [{ name: 'Test Rapper', aliases: ['T.R.'] }]).a?.plays).toBe(1); });
+  it('recognises an album by its songs when the names are spelled differently', () => {
+    const songs = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven']; const extra = [REL('v', 'Vulture I', 'K. West'), REL('hits', 'Other Hits', 'Someone')];
+    const tr = [...songs.map((title, i) => ({ id: `v${i}`, release_id: 'v', title })), ...songs.slice(0, 3).map((title, i) => ({ id: `h${i}`, release_id: 'hits', title }))];
+    const run = (n: string[]) => matchLibrary([{ t: 'VULTURE 1', a: 'Ye', s: n.map((x) => [x, 1, 0, 0]) }], [...rels, ...extra], tr)[0];
+    expect(run(songs)).toMatchObject({ id: 'v', plays: 7 }); expect(run(['One', 'Two', 'Eight', 'Nine', 'Ten']).release_id).toBeNull();
+  });
+  it('counts a project of yours only when nothing released has the name', () => { expect(matchLibrary([{ t: 'Fantasy', a: 'Test Rapper', s: [['Q', 2, 0, 0]] }], [REL('f', 'Fantasy', 'Test Rapper', 'Stanfield')], [])[0].id).toBe('f'); });
   it('refuses the wrong shape', () => { for (const x of [null, {}, [{ t: 1 }], [{ t: 'a', a: 'b' }]]) expect(() => readAlbums(x)).toThrow(); });
 });
 
