@@ -59,12 +59,15 @@ export function homesOf(items: LibraryItem[], releases: Release[]): Map<string, 
 }
 
 export const appleYear = (a: LibraryItem) => (a.d ? Number(a.d.slice(0, 4)) : null);
-/** 1 January is how Music writes "some time that year". */
-const fullDate = (d?: string | null) => (d && d.length === 10 && !d.endsWith('-01-01') ? d : null);
+/** The day it came out, if known: your own date from "sort as", else Apple's. From Apple, 1 January means "some time that year". */
+export const appleDay = (a: Pick<LibraryItem, 'd' | 'e'>) => (a.d?.length === 10 && (a.e || !a.d.endsWith('-01-01')) ? a.d : null);
+/** A date here that only stands for its year. */
+export const vague = (d?: string | null) => !d || d.endsWith('-01-01');
+const single = (a: LibraryItem) => !!a.l || /\s-\ssingle$/i.test(a.t);
 export const appleTitle = (t: string) => t.replace(/\s*-\s*(single|ep)$/i, '').replace(/\s*\[(ep|lp)\]\s*$/i, '').trim();
 /** A first guess at what kind of release it is; you can change it before adding. */
 export function guessType(a: LibraryItem): string {
-  if (/\s-\ssingle$/i.test(a.t)) return 'Single';
+  if (single(a)) return 'Single';
   if (/(\s-\sep|\[ep\]|\bep)\s*$/i.test(a.t)) return 'EP';
   if (/\bmix\s?tape\b/i.test(a.t)) return 'Mixtape';
   if (/soundtrack|motion picture|music from the/i.test(a.t)) return 'Soundtrack';
@@ -77,8 +80,8 @@ export function guessType(a: LibraryItem): string {
 export const byArtist = (names: string[]) => { const mine = new Set(names.map((x) => norm(x).replace(/^the /, ''))); return (a: { a: string }) => creditNames(a.a).some((x) => mine.has(x)); };
 
 export type Part = 'cover' | 'tracks' | 'date';
-export interface Fill { item: LibraryItem; release: Release; parts: Part[]; /** why it isn't ticked for you */ unsure?: string }
-/** What's missing here that your Music library has. `bare` is the releases with no songs listed. */
+export interface Fill { item: LibraryItem; release: Release; parts: Part[]; /** the date here when this was worked out: only that one gets replaced */ was?: string | null; /** a full date here that isn't yours in Apple Music: always up to you */ differs?: true; /** why it isn't ticked for you */ unsure?: string }
+/** What's missing here that your Music library has, then dates that disagree with yours. `bare` is the releases with no songs listed. */
 export function findGaps(items: LibraryItem[], homes: Map<string, Release>, bare: Set<string>): Fill[] {
   const by = new Map<string, LibraryItem[]>();
   for (const a of items) { const r = homes.get(a.k); if (r) { const had = by.get(r.id); if (had) had.push(a); else by.set(r.id, [a]); } }
@@ -86,13 +89,17 @@ export function findGaps(items: LibraryItem[], homes: Map<string, Release>, bare
   for (const xs of by.values()) {
     const r = homes.get(xs[0].k)!; const tracks = bare.has(r.id); if (isStanfield(r)) continue;
     const hand = new Set(linkedAlbums(r).map(appleName)); const same = (a: LibraryItem) => norm(plainLetters(appleTitle(a.t))) === norm(plainLetters(r.title)); // "Rich Slave" is "RICH $LAVE"
-    const rank = (a: LibraryItem) => (hand.has(appleName(a)) ? 8 : 0) + (same(a) ? 4 : 0) + (a.x ? 0 : 2);
-    const item = [...xs].sort((x, y) => rank(y) - rank(x) || y.n - x.n)[0]; const d = fullDate(item.d);
-    const parts: Part[] = [...(r.artwork_url ? [] : ['cover' as const]), ...(tracks ? ['tracks' as const] : []), ...(!r.date && (r.year ? !!d && Number(d.slice(0, 4)) === r.year : !!item.d) ? ['date' as const] : [])];
-    if (!parts.length) continue;
+    const kind = (a: LibraryItem) => single(a) === (r.type === 'Single') || (r.type === 'Single' && a.n < 4) || !/^(Single|Album|EP|Mixtape|Deluxe|Compilation|Soundtrack|Live)$/.test(r.type); // not an album's date from its single
+    const rank = (a: LibraryItem) => (hand.has(appleName(a)) ? 16 : 0) + (kind(a) ? 8 : 0) + (same(a) ? 4 : 0) + (a.x ? 0 : 2);
+    const item = [...xs].sort((x, y) => rank(y) - rank(x) || y.n - x.n)[0]; const d = appleDay(item); const had = r.date ?? null;
+    const wrongYear = !!d && !!(had ?? r.year) && Number(d.slice(0, 4)) !== Number(had?.slice(0, 4) ?? r.year);
+    const date = item.e ? vague(had) && had !== d : !had && (r.year ? !!d && !wrongYear : !!item.d);
+    const parts: Part[] = [...(r.artwork_url ? [] : ['cover' as const]), ...(tracks ? ['tracks' as const] : []), ...(date ? ['date' as const] : [])];
     const other = !hand.has(appleName(item)) && !same(item) && (titleScore(plainLetters(item.t), plainLetters(r.title)) < 0.85 || looksLikeEdition({ ...r, title: item.t, type: '' }) !== looksLikeEdition(r));
-    const unsure = other ? `In your Apple Music it’s “${item.t}”` : tracks && item.x ? 'Only some of its songs are in your Apple Music' : undefined;
-    out.push({ item, release: r, parts, unsure });
+    const by = other ? `In your Apple Music it’s “${item.t}”` : !hand.has(appleName(item)) && !kind(item) ? `In your Apple Music it’s ${single(item) ? 'a single' : 'an album'}` : undefined;
+    const unsure = by ?? (tracks && item.x ? 'Only some of its songs are in your Apple Music' : date && wrongYear ? `Archive says ${had?.slice(0, 4) ?? r.year}` : undefined);
+    if (parts.length) out.push({ item, release: r, parts, was: had, unsure });
+    if (item.e && !vague(had) && had !== d) out.push({ item, release: r, parts: ['date'], was: had, differs: true, unsure: by });
   }
   return out.sort((x, y) => y.item.p - x.item.p);
 }
@@ -118,9 +125,9 @@ export const newRecord = (): ImportRecord => ({ id: uid(), at: now(), what: '', 
 
 const some = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 export function summary(r: ImportRecord): string {
-  const cover = r.filled.filter((f) => f.after.artwork_url !== f.before.artwork_url).length; const lists = r.filled.filter((f) => f.after.ext.track_count !== f.before.ext.track_count).length;
+  const cover = r.filled.filter((f) => f.after.artwork_url !== f.before.artwork_url).length; const lists = r.filled.filter((f) => f.after.ext.track_count !== f.before.ext.track_count).length; const dates = r.filled.filter((f) => f.after.date !== f.before.date || f.after.year !== f.before.year).length;
   return [r.releases.length && `${some(r.releases.length, 'release')} added`, r.artists.length && `${some(r.artists.length, 'new artist')}`, r.tracks.length && some(r.tracks.length, 'song'),
-    cover && `${some(cover, 'cover')} filled in`, lists && `${some(lists, 'tracklist')} filled in`, r.items.length && `${some(r.items.length, 'item')} put on a list`].filter(Boolean).join(', ') || 'Nothing changed';
+    cover && `${some(cover, 'cover')} filled in`, lists && `${some(lists, 'tracklist')} filled in`, dates && `${some(dates, 'release date')} set`, r.items.length && `${some(r.items.length, 'item')} put on a list`].filter(Boolean).join(', ') || 'Nothing changed';
 }
 
 const CHUNK = 20;
@@ -163,7 +170,7 @@ export function addAlbums(items: { item: LibraryItem; type: string }[], rec: Imp
     const known = (name: string) => st.ix.artistByName.has(norm(name)) || made.has(norm(name));
     for (const { item, type } of part) {
       const a = info.get(item.k); const cover = art.get(item.k);
-      const r: Release = { id: uid(), title: appleTitle(item.t) || item.t, type, date: fullDate(item.d), year: appleYear(item), artist_credit: item.a, artwork_url: cover ?? null, source: 'apple_library', links: {}, created_at: now(), updated_at: now(),
+      const r: Release = { id: uid(), title: appleTitle(item.t) || item.t, type, date: appleDay(item), year: appleYear(item), artist_credit: item.a, artwork_url: cover ?? null, source: 'apple_library', links: {}, created_at: now(), updated_at: now(),
         ext: { apple_albums: [{ a: item.a, t: item.t }], ...(a?.tracks.length ? counted(a.tracks.length) : {}), ...(cover ? { art_manual: now() } : {}) } };
       releases.push(r); if (a) tracks.push(...trackRows(r, a));
       if (/^various artists$/i.test(item.a) || !norm(item.a)) continue;
@@ -183,7 +190,7 @@ export function addAlbums(items: { item: LibraryItem; type: string }[], rec: Imp
   });
 }
 
-/** Fills in missing covers, tracklists and dates. Looks again before saving, and leaves alone anything that's there by now. */
+/** Fills in missing covers, tracklists and dates, and replaces the dates you ticked. Looks again before saving, and leaves alone anything that's changed by now. */
 export function fillGaps(fills: Fill[], rec: ImportRecord, job: Job): Promise<Ran> {
   return batches(fills, rec, job, async (part) => {
     const wantTracks = part.filter((f) => f.parts.includes('tracks')); const wantCover = part.filter((f) => f.parts.includes('cover') && !job.live().ix.releases.get(f.release.id)?.artwork_url);
@@ -193,7 +200,7 @@ export function fillGaps(fills: Fill[], rec: ImportRecord, job: Job): Promise<Ra
       const cur = st.ix.releases.get(f.release.id); if (!cur) continue;
       const next: Release = { ...cur, ext: { ...cur.ext }, updated_at: now() }; const cover = art.get(f.item.k); let changed = false;
       if (f.parts.includes('cover') && cover && !cur.artwork_url) { next.artwork_url = cover; next.ext.art_manual = now(); changed = true; }
-      if (f.parts.includes('date') && !cur.date) { next.date = fullDate(f.item.d); next.year = cur.year ?? appleYear(f.item); changed = true; }
+      if (f.parts.includes('date') && (cur.date ?? null) === (f.was ?? null)) { const d = appleDay(f.item); next.date = d ?? cur.date; next.year = d ? Number(d.slice(0, 4)) : cur.year ?? appleYear(f.item); changed = true; }
       const a = info.get(f.item.k);
       if (a?.tracks.length && !has.has(cur.id)) { Object.assign(next.ext, counted(a.tracks.length)); tracks.push(...trackRows(cur, a)); changed = true; }
       if (changed) { rows.push(next); rec.filled.push({ id: cur.id, before: keep(cur), after: keep(next) }); }

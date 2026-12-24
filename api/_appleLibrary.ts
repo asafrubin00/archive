@@ -14,11 +14,11 @@ type Env = Record<string, string | undefined>;
 type Kept = AppleAlbumIn & { /** the release it was matched to */ r?: string; /** or, for a single, the album here that has the song */ o?: string };
 interface KeptSong { k: string; d: number; n: number; t: string; a: string }
 type KeptList = { n: string; s: KeptSong[] };
-/** One line per album, for "Import from Apple Music": key, title, artist, date, songs, plays, incomplete, its release here, the album here a single is on. */
-export interface LibraryItem { k: string; t: string; a: string; d?: string; n: number; p: number; x?: 1; r?: string; o?: string }
+/** One line per album, for "Import from Apple Music": key, title, artist, date (e: exact, your own), marked a single, songs, plays, incomplete, its release here, the album here a single is on. */
+export interface LibraryItem { k: string; t: string; a: string; d?: string; e?: 1; l?: 1; n: number; p: number; x?: 1; r?: string; o?: string }
 export interface LibrarySong { k: string; t: string; a: string; al: string; d: number; n: number }
 /** What the app gets to see of an album. */
-export interface LibraryAlbum { key: string; title: string; artist: string; date: string | null; year: number | null; partial: boolean; cover: boolean; tracks: { disc: number; number: number; title: string; artist: string | null; ms: number | null }[] }
+export interface LibraryAlbum { key: string; title: string; artist: string; date: string | null; /** the date is your own, from "sort as" */ exact?: boolean; year: number | null; partial: boolean; cover: boolean; tracks: { disc: number; number: number; title: string; artist: string | null; ms: number | null }[] }
 
 const BUCKET = 'apple', MOST_COVERS = 7000; // about 400 MB of the free 1 GB
 const KEY = /^[0-9a-f]{32}$/;
@@ -72,8 +72,8 @@ export function describe(al: AppleAlbumIn, cover: boolean): LibraryAlbum {
     .filter((s) => { const k = `${s[4] || 1}|${s[5] || ''}|${norm(s[0])}`; return !seen.has(k) && !!seen.add(k); });
   // Files of your own often have no track numbers: then it's simply their place in the list
   const numbered = songs.every((s) => s[5]);
-  const day = al.d && al.d.length > 4 && !al.d.endsWith('-01-01') ? al.d : null; // 1 January is how Music writes "some time that year"
-  return { key: albumKey(al), title: al.t.trim(), artist: al.a.trim(), date: day, year: al.d ? Number(al.d.slice(0, 4)) : null, partial: !!al.x, cover,
+  const day = al.d && al.d.length > 4 && (al.e || !al.d.endsWith('-01-01')) ? al.d : null; // from Apple, 1 January means "some time that year"
+  return { key: albumKey(al), title: al.t.trim(), artist: al.a.trim(), date: day, exact: !!al.e, year: al.d ? Number(al.d.slice(0, 4)) : null, partial: !!al.x, cover,
     tracks: songs.map((s, i) => ({ disc: s[4] || 1, number: numbered ? s[5]! : i + 1, title: s[0].trim(), artist: s[7]?.trim() || null, ms: s[6] || null })) };
 }
 
@@ -88,7 +88,7 @@ export async function readLibrary(query: URLSearchParams, auth: string | undefin
     if (playlist) { const p = (await box.playlists())[Number(playlist)]; return p ? { status: 200, json: p } : { status: 404, json: { error: 'That playlist isn’t here any more. Close this and open it again.' } }; }
     if (query.get('list')) {
       const [kept, lists] = await Promise.all([box.library(), box.playlists()]);
-      const albums = (kept ?? []).map((a): LibraryItem => ({ k: albumKey(a), t: a.t.trim(), a: a.a.trim(), n: a.s.length, p: a.s.reduce((x, s) => x + s[1], 0), ...(a.d && { d: a.d }), ...(a.x && { x: a.x }), ...(a.r && { r: a.r }), ...(a.o && { o: a.o }) }));
+      const albums = (kept ?? []).map((a): LibraryItem => ({ k: albumKey(a), t: a.t.trim(), a: a.a.trim(), n: a.s.length, p: a.s.reduce((x, s) => x + s[1], 0), ...(a.d && { d: a.d }), ...(a.e && { e: a.e }), ...(a.l && { l: a.l }), ...(a.x && { x: a.x }), ...(a.r && { r: a.r }), ...(a.o && { o: a.o }) }));
       return { status: 200, json: { albums, playlists: lists.map((p) => ({ n: p.n, c: p.s.length })) } };
     }
     const all = await box.library(); if (!all) return { status: 200, json: { albums: [], songs: [] } };

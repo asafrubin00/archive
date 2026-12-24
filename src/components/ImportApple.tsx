@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom';
-import { addAlbums, appleCover, appleLibrary, appleYear, askApple, byArtist, fillGaps, findGaps, findSongs, guessType, homesOf, makeList, newRecord, pastImports, putOnList, summary, undoImport, withoutTracks,
+import { addAlbums, appleCover, appleDay, appleLibrary, appleYear, askApple, byArtist, fillGaps, findGaps, findSongs, guessType, homesOf, makeList, newRecord, pastImports, putOnList, summary, undoImport, withoutTracks,
   type AppleLibrary, type Entry, type Fill, type ImportRecord, type LibraryItem, type LibrarySong, type Progress, type SongRef } from '../lib/appleImport';
 import { plainLetters } from '../lib/match';
 import { linkQueue } from '../lib/queue';
@@ -38,9 +38,11 @@ function LazyCover({ k, title }: { k: string; title: string }) {
   return <span ref={box} style={{ flex: '0 0 40px' }}><Cover src={src} title={title} size={40} /></span>;
 }
 
-type Tab = 'add' | 'fill' | 'playlists';
+type Tab = 'add' | 'fill' | 'dates' | 'playlists';
 const PAGE = 60;
 const PART = { cover: 'cover', tracks: 'tracklist', date: 'release date' };
+/** The date as it'll be saved: the day if it's known, else the year. */
+const when = (a: LibraryItem) => { const d = appleDay(a); return d ? fmtDate(d) : appleYear(a); };
 const words = (q: string) => norm(plainLetters(q)).split(' ').filter(Boolean);
 const s = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
 
@@ -77,8 +79,11 @@ function Importer({ artist, list, onClose }: { artist?: Artist; list?: List; onC
   /** Fits on its own: not already here, not a single off an album that is, and not one stray song from an album. */
   const easy = (a: LibraryItem) => !homes.has(a.k) && !(a.o && st.ix.releases.has(a.o)) && !(a.x && a.n < 3);
   const addable = albums.filter(forList ? () => true : (a) => !homes.has(a.k)); const allEasy = addable.filter((a) => forList || easy(a));
-  const gaps = useMemo(() => (bare ? findGaps(mine, homes, bare) : null), [mine, homes, bare]);
-  const fills = (gaps ?? []).filter((f) => hit(f.release.title, f.release.artist_credit, f.item.t));
+  const found = useMemo(() => (bare ? findGaps(mine, homes, bare) : null), [mine, homes, bare]);
+  const gaps = useMemo(() => found?.filter((f) => !f.differs) ?? null, [found]);
+  // Just imported from Apple Music first: those dates were Apple's, not yours
+  const differ = useMemo(() => (found ?? []).filter((f) => f.differs).sort((x, y) => Number(y.release.source === 'apple_library') - Number(x.release.source === 'apple_library')), [found]);
+  const fills = (tab === 'dates' ? differ : gaps ?? []).filter((f) => hit(f.release.title, f.release.artist_credit, f.item.t));
   const artists = useMemo(() => {
     const w = words(q); if (!lib || !w.length || by) return [];
     const m = new Map<string, { name: string; n: number; out: number }>();
@@ -92,13 +97,13 @@ function Importer({ artist, list, onClose }: { artist?: Artist; list?: List; onC
   }, [q, tab, forList?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fill in: the safe ones start ticked
-  const key = (f: Fill) => `fill:${f.release.id}`; const ticked = useRef(new Set<string>());
+  const key = (f: Fill) => `${f.differs ? 'date' : 'fill'}:${f.release.id}`; const ticked = useRef(new Set<string>());
   useEffect(() => { if (!gaps) return; const fresh = gaps.filter((f) => !f.unsure && !ticked.current.has(key(f))); if (!fresh.length) return; fresh.forEach((f) => ticked.current.add(key(f))); setOn((x) => new Set([...x, ...fresh.map(key)])); }, [gaps]);
   const toggle = (ids: string[], to: boolean) => setOn((x) => { const y = new Set(x); for (const i of ids) if (to) y.add(i); else y.delete(i); return y; });
   /** So nothing stays ticked out of sight when you switch artist. */
   const untickAlbums = () => setOn((x) => new Set([...x].filter((i) => i.startsWith('fill:'))));
   const typeOf = (a: LibraryItem) => types[a.k] ?? guessType(a); const typeList = useMemo(() => [...RELEASE_TYPES, ...customTypes(releases)], [releases]);
-  const chosen = [...items.values()].filter((a) => on.has(a.k) && (forList || !homes.has(a.k))); const chosenFills = (gaps ?? []).filter((f) => on.has(key(f)));
+  const chosen = [...items.values()].filter((a) => on.has(a.k) && (forList || !homes.has(a.k))); const chosenFills = (tab === 'dates' ? differ : gaps ?? []).filter((f) => on.has(key(f)));
   const job = { live: now, onProgress: setRun, stop: () => stop.current };
 
   function finish(rec: ImportRecord, notes: (string | false | undefined)[], more: Pick<NonNullable<typeof done>, 'to' | 'online'> = {}) {
@@ -115,7 +120,7 @@ function Importer({ artist, list, onClose }: { artist?: Artist; list?: List; onC
     const who = by ? now().ix.artistByName.get(norm(by[0])) : undefined;
     finish(rec, problems(res), { to: who && who.id !== artist?.id ? { path: `/artist/${who.id}`, label: `Open ${who.name}` } : undefined, online: who ? { path: `/artist/${who.id}?discography=1`, label: 'Find the rest online' } : undefined });
   });
-  const fill = () => guard(async () => { const rec = newRecord(); rec.what = 'missing details'; const res = await fillGaps(chosenFills, rec, job); finish(rec, problems(res)); });
+  const fill = () => guard(async () => { const rec = newRecord(); rec.what = tab === 'dates' ? 'release dates' : 'missing details'; const res = await fillGaps(chosenFills, rec, job); finish(rec, problems(res)); });
   /** Albums here with no songs listed get their tracklist first, or there'd be no song to put on the list. */
   const listSongs = (refs: SongRef[], rec: ImportRecord) => {
     const ids = new Set(refs.map((x) => homes.get(x.k)?.id)); const need = (gaps ?? []).filter((f) => ids.has(f.release.id) && f.parts.includes('tracks') && !f.unsure);
@@ -158,7 +163,7 @@ function Importer({ artist, list, onClose }: { artist?: Artist; list?: List; onC
     return (
       <div key={a.k} className={`ai-row${on.has(a.k) ? ' on' : ''}`}>
         <label><input type="checkbox" disabled={!free} checked={free ? on.has(a.k) : false} onChange={(e) => toggle([a.k], e.target.checked)} aria-label={`${a.t} by ${a.a}`} /><LazyCover k={a.k} title={a.t} />
-          <span className="ai-text"><strong>{a.t}</strong><span className="small muted">{[a.a, appleYear(a), s(a.n, 'song'), a.p > 0 && s(a.p, 'play')].filter(Boolean).join(' · ')}{single ? ` · on ${single.title}, already in Archive` : a.x ? ' · only part of it is in your Apple Music' : ''}</span></span></label>
+          <span className="ai-text"><strong>{a.t}</strong><span className="small muted">{[a.a, when(a), s(a.n, 'song'), a.p > 0 && s(a.p, 'play')].filter(Boolean).join(' · ')}{single ? ` · on ${single.title}, already in Archive` : a.x ? ' · only part of it is in your Apple Music' : ''}</span></span></label>
         {home ? <Link className="small" to={`/release/${home.id}`}>In Archive</Link> : <select className="select bare small" aria-label={`Type of ${a.t}`} value={typeOf(a)} onChange={(e) => setTypes({ ...types, [a.k]: e.target.value })}>{typeList.map((t) => <option key={t}>{t}</option>)}</select>}
       </div>);
   };
@@ -176,10 +181,10 @@ function Importer({ artist, list, onClose }: { artist?: Artist; list?: List; onC
           <button type="button" className="btn" onClick={() => setDone(null)}>Import more</button><span className="spacer" />{done.rec.id === past?.id && <button type="button" className="btn" onClick={() => void undo(done.rec)}>Undo this import</button>}<button type="button" className="btn" onClick={onClose}>Done</button></div></div>
       : <>
         <div className="row" style={{ marginBottom: 10 }}>
-          <div className="seg" role="group" aria-label="What to import">{([['add', forList ? 'Add to this list' : 'Add music'], ['fill', `Fill in missing details${gaps?.length ? ` · ${gaps.length}` : ''}`], ['playlists', 'Playlists']] as [Tab, string][]).filter(([t]) => !(artist && t === 'playlists') && !(list && t === 'fill') && !(artistList && t === 'playlists')).map(([t, label]) => <button type="button" key={t} className={tab === t ? 'on' : ''} aria-pressed={tab === t} onClick={() => { setTab(t); setPlaylist(null); setError(''); }}>{label}</button>)}</div>
+          <div className="seg" role="group" aria-label="What to import">{([['add', forList ? 'Add to this list' : 'Add music'], ['fill', `Fill in missing details${gaps?.length ? ` · ${gaps.length}` : ''}`], ['dates', `Different dates · ${differ.length}`], ['playlists', 'Playlists']] as [Tab, string][]).filter(([t]) => !(artist && t === 'playlists') && !(list && (t === 'fill' || t === 'dates')) && !(t === 'dates' && !differ.length && tab !== 'dates') && !(artistList && t === 'playlists')).map(([t, label]) => <button type="button" key={t} className={tab === t ? 'on' : ''} aria-pressed={tab === t} onClick={() => { setTab(t); setPlaylist(null); setError(''); }}>{label}</button>)}</div>
           {by && <span className="chip">{by[0]} <button type="button" className="btn ghost sm" aria-label="Show every artist" onClick={() => { setBy(null); untickAlbums(); }}>✕</button></span>}
         </div>
-        {!playlist && <div className="row" style={{ marginBottom: 8, flexWrap: 'nowrap' }}><input className="input" style={{ flex: 1 }} autoFocus value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your Apple Music" placeholder={tab === 'playlists' ? 'Search your playlists' : tab === 'fill' ? 'Search these' : forList ? 'Search your Apple Music for albums and songs' : by ? `Search ${by[0]} in your Apple Music` : 'Search your Apple Music: an artist, album, mixtape, single…'} />
+        {!playlist && <div className="row" style={{ marginBottom: 8, flexWrap: 'nowrap' }}><input className="input" style={{ flex: 1 }} autoFocus value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your Apple Music" placeholder={tab === 'playlists' ? 'Search your playlists' : tab === 'fill' || tab === 'dates' ? 'Search these' : forList ? 'Search your Apple Music for albums and songs' : by ? `Search ${by[0]} in your Apple Music` : 'Search your Apple Music: an artist, album, mixtape, single…'} />
           {tab === 'add' && !artistList && <select className="select" aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)}><option value="plays">Most played</option><option value="newest">Newest</option><option value="az">Title A–Z</option><option value="artist">Artist A–Z</option></select>}</div>}
         {error ? <div role="alert">{error}</div> : !lib ? <div className="muted">Opening your Apple Music library…</div> : !lib.albums.length ? <div className="muted">Nothing has come over from your Mac yet. It sends your library once a day.</div>
         : tab === 'add' ? <>
@@ -194,13 +199,13 @@ function Importer({ artist, list, onClose }: { artist?: Artist; list?: List; onC
             {!artists.length && !songs.length && (artistList || !albums.length) && <div className="muted" style={{ padding: 12 }}>{ws.length ? 'Nothing in your Apple Music matches that.' : list ? `Search for ${artistList ? 'an artist' : 'an album or a song'} above.` : by ? `Everything by ${by[0]} in your Apple Music is in Archive.` : 'Everything in your Apple Music is in Archive.'}</div>}
           </div>
           {by && !forList && <p className="small muted">This is what’s in your own Apple Music library. {st.ix.artistByName.has(norm(by[0])) ? <button type="button" className="btn ghost sm" onClick={() => go(`/artist/${st.ix.artistByName.get(norm(by[0]))!.id}?discography=1`)}>Look for the rest online</button> : 'Once these are in, you can look for the rest online.'}</p>}
-        </> : tab === 'fill' ? <>
+        </> : tab === 'fill' || tab === 'dates' ? <>
           {!gaps ? <div className="muted">Checking what’s missing…</div> : <div className="ai-list">
-            {fills.length > 0 && <div className="dd-group ai-head"><span>In Archive, but missing something your Apple Music has</span>{pickAll(fills.map(key), 'all')}</div>}
-            {fills.slice(0, shown).map((f) => <div key={f.release.id} className={`ai-row${on.has(key(f)) ? ' on' : ''}`}><label><input type="checkbox" checked={on.has(key(f))} onChange={(e) => toggle([key(f)], e.target.checked)} /><LazyCover k={f.item.k} title={f.item.t} />
-              <span className="ai-text"><strong>{f.release.title}</strong><span className="small muted">{f.release.artist_credit} · adds {f.parts.map((p) => (p === 'tracks' ? `${PART.tracks} (${s(f.item.n, 'song')})` : p === 'date' && f.item.d ? `${PART.date} (${f.item.d.length > 4 && !f.item.d.endsWith('-01-01') ? fmtDate(f.item.d) : f.item.d.slice(0, 4)})` : PART[p])).join(', ')}{f.unsure ? ` · ${f.unsure}` : ''}</span></span></label><Link className="small" to={`/release/${f.release.id}`}>Open</Link></div>)}
-            {more(fills.length)}{!fills.length && <div className="muted" style={{ padding: 12 }}>{ws.length ? 'Nothing here matches that.' : 'Nothing’s missing that your Apple Music could fill in.'}</div>}</div>}
-          <p className="small muted">Nothing you already have is replaced.</p>
+            {fills.length > 0 && <div className="dd-group ai-head"><span>{tab === 'dates' ? 'Archive has another date than your Apple Music' : 'In Archive, but missing something your Apple Music has'}</span>{pickAll(fills.map(key), 'all')}</div>}
+            {fills.slice(0, shown).map((f) => <div key={key(f)} className={`ai-row${on.has(key(f)) ? ' on' : ''}`}><label><input type="checkbox" checked={on.has(key(f))} onChange={(e) => toggle([key(f)], e.target.checked)} /><LazyCover k={f.item.k} title={f.item.t} />
+              <span className="ai-text"><strong>{f.release.title}</strong><span className="small muted">{f.release.artist_credit} · {f.differs ? `${fmtDate(f.was)} becomes ${when(f.item)}` : 'adds '}{!f.differs && f.parts.map((p) => (p === 'tracks' ? `${PART.tracks} (${s(f.item.n, 'song')})` : p === 'date' ? `${PART.date} (${when(f.item)})` : PART[p])).join(', ')}{f.unsure ? ` · ${f.unsure}` : ''}</span></span></label><Link className="small" to={`/release/${f.release.id}`}>Open</Link></div>)}
+            {more(fills.length)}{!fills.length && <div className="muted" style={{ padding: 12 }}>{ws.length ? 'Nothing here matches that.' : tab === 'dates' ? 'Every date matches your Apple Music.' : 'Nothing’s missing that your Apple Music could fill in.'}</div>}</div>}
+          <p className="small muted">{tab === 'dates' ? 'Your dates come from the album’s “sort as” in Music. Nothing changes unless you tick it.' : 'Nothing you already have is replaced, except a date that’s only a year or 1 January.'}</p>
         </> : playlist ? <>
           <div className="row"><button type="button" className="btn sm" onClick={() => setPlaylist(null)}>← Playlists</button><strong>{playlist.n}</strong><span className="muted">{s(playlist.s.length, 'song')}</span></div>
           <ol className="ai-list small" style={{ padding: '6px 12px 6px 40px', margin: '10px 0' }}>{playlist.s.slice(0, 300).map((x, i) => <li key={i}>{x.t} <span className="muted">· {x.a}</span></li>)}{playlist.s.length > 300 && <li style={{ listStyle: 'none' }} className="muted">and {playlist.s.length - 300} more</li>}</ol>
@@ -212,7 +217,7 @@ function Importer({ artist, list, onClose }: { artist?: Artist; list?: List; onC
           {past && <button type="button" className="btn ghost" title={`${summary(past)}, ${new Date(past.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`} onClick={() => { if (window.confirm(`Undo the last import (${past.what}: ${summary(past)})?`)) void undo(past); }}>Undo last import</button>}
           <span className="spacer" /><button type="button" className="btn" onClick={onClose}>Cancel</button>
           {tab === 'add' && !artistList && <button type="button" className="btn primary" disabled={!n} onClick={() => void (forList ? toList(forList) : add())}>{forList ? `Add ${n || ''} to ${forList.name}` : `Add ${n ? s(n, 'release') : ''} to Archive`.replace(/\s+/g, ' ')}</button>}
-          {tab === 'fill' && <button type="button" className="btn primary" disabled={!chosenFills.length} onClick={() => void fill()}>Fill in {chosenFills.length ? s(chosenFills.length, 'release') : ''}</button>}
+          {(tab === 'fill' || tab === 'dates') && <button type="button" className="btn primary" disabled={!chosenFills.length} onClick={() => void fill()}>{tab === 'dates' ? 'Use my date for' : 'Fill in'} {chosenFills.length ? s(chosenFills.length, 'release') : ''}</button>}
           {tab === 'playlists' && playlist && <button type="button" className="btn primary" onClick={() => void fromPlaylist(forList)}>{forList ? `Add to ${forList.name}` : 'Make it a list'}</button>}
         </div>
       </>}
