@@ -1,4 +1,8 @@
-import { hasOwnTile } from '../lib/editions';
+import { hasOwnTile, isDeluxe, isStanfield } from '../lib/editions';
+import { artistPhotos, type Photo } from '../lib/photos';
+import { arrange, SectionNav, SectionWrap, useSectionDrag } from '../components/Sections';
+import { ImagePicker } from '../components/ListBits';
+import { usePageState } from '../lib/nav';
 import { fetchMembers, groupMembers, groupsOf, linkMembers, years } from '../lib/members';
 import PeopleInput from '../components/PeopleInput';
 import { useEffect, useMemo, useState } from 'react';
@@ -7,10 +11,10 @@ import { AddToList, OldNotes, PageKicker, Cover, fmtDate, LinkIcons, LinksEditor
 import { autoLinkArtist } from '../lib/enrich';
 import { parseArtistCredit } from '../lib/importSheet';
 import { appleArtistAlbums, appleSearchArtists, mbArtistGroups, mbSearchArtists, type AppleAlbum, type MBGroup } from '../lib/sources';
-import { artistLabels, norm, releaseArtists, shownInArtists, trackArtists, useStore } from '../lib/store';
+import { artistLabels, norm, shownInArtists, trackArtists, useStore } from '../lib/store';
 import { useEdits } from '../lib/edits';
 import { ReleaseForm } from './ReleasePage';
-import { CreditSection, releaseRow, rowItem, trackRow } from '../components/CreditTable';
+import { CreditSection, releaseRow, rowItem, trackRow, type CreditRow } from '../components/CreditTable';
 import BulkBar from '../components/BulkBar';
 import { PickTile, SelectButton, SelectionProvider, type Item } from '../components/Select';
 import { SortSelect, usePref, flip } from '../components/controls';
@@ -18,12 +22,13 @@ import { customTypes, RELEASE_TYPES, type Artist, type Release, type Track } fro
 import { now, uid } from '../lib/util';
 import { linkQueue } from '../lib/queue';
 
-/** Artist page sections, in order. Types not listed under SHOWN or HIDDEN go in "Other". */
-const SHOWN: [string, string[]][] = [
-  ['Albums', ['Album']], ['Collaborations', ['Collaboration']], ['Deluxe editions', ['Deluxe']], ['Mixtapes', ['Mixtape']],
-  ['EPs', ['EP']], ['Compilations', ['Compilation', 'Greatest Hits']], ['Soundtracks', ['Soundtrack']],
+/** Artist page sections, in order. A type that isn't listed here gets a heading of its own if you made it up, or goes in "Other". */
+const COVERS: [string, string[]][] = [
+  ['Albums', ['Album']], ['Collaborations', ['Collaboration']], ['Mixtapes', ['Mixtape']], ['EPs', ['EP']],
+  ['Compilations', ['Compilation', 'Greatest Hits']], ['Soundtracks', ['Soundtrack']], ['Leak compilations', ['Leak Compilation', 'Unreleased Album']],
 ];
-const HIDDEN: [string, string[]][] = [['Singles', ['Single']], ['Leaks', ['Leak', 'Leak Compilation', 'Unreleased Album']], ['Appearances', ['Guest Appearance']]];
+/** Shown as lists of songs instead. */
+const LISTS: Record<'singles' | 'leaks' | 'guest', string> = { singles: 'Single', leaks: 'Leak', guest: 'Guest Appearance' };
 
 /** A heading of covers (Albums, Mixtapes…) you can fold away; open unless you've closed it, remembered across artists. */
 function GridSection({ name, count, children }: { name: string; count?: number; children: React.ReactNode }) {
@@ -38,8 +43,10 @@ function GridSection({ name, count, children }: { name: string; count?: number; 
   );
 }
 
-export default function ArtistPage() {
-  const { id } = useParams();
+/** Keyed by artist, so Details, Deluxe view and any reordering start fresh on each artist. */
+export default function ArtistPage() { const { id } = useParams(); return <ArtistView key={id} id={id!} />; }
+
+function ArtistView({ id }: { id: string }) {
   const st = useStore();
   const { ix, data, upsert, say } = st;
   const nav = useNavigate();
@@ -58,26 +65,33 @@ export default function ArtistPage() {
   const [bioOpen, setBioOpen] = useState(false);
   const [discSort, setDiscSort] = usePref('artist.discSort', 'newest');
   const [discRev, setDiscRev] = usePref('artist.discRev', false);
+  const [details, setDetails] = useState(false);
+  const [deluxe, setDeluxe] = usePageState('deluxe', false);
+  const [order, setOrder] = usePageState<string[] | null>('order', null); // back to the usual order next time you open the page
+  const drag = useSectionDrag();
+  const [photo, setPhoto] = useState(false);
   const [grouped, setGrouped] = usePref('artist.grouped', true);
   const [showCounts, setShowCounts] = usePref('artists.showCounts', false);
 
   const credits = useMemo(() => ix.creditsByArtist.get(id!) ?? [], [ix, id]);
-  const { discog, produced, appearances } = useMemo(() => {
-    const discog: Release[] = []; const produced = new Map<string, { r: Release; tracks: Track[]; exec: boolean }>(); const appearances = new Map<string, { r?: Release; tracks: Track[] }>();
-    const mine = new Set<string>();
-    for (const c of credits) if (c.role === 'primary' && c.release_id) { const r = ix.releases.get(c.release_id); if (r && !mine.has(r.id) && hasOwnTile(ix, r)) { mine.add(r.id); discog.push(r); } }
+  const { discog, deluxes, stanfield, produced, exec, appearances } = useMemo(() => {
+    const own = new Map<string, Release>(); const fantasy = new Map<string, Release>(); const exec = new Map<string, Release>();
+    const produced: { r?: Release; t: Track }[] = []; const appearances: { r?: Release; t: Track }[] = [];
     for (const c of credits) {
-      if (c.role === 'exec_producer' && c.release_id) { const r = ix.releases.get(c.release_id); if (r) produced.set(r.id, { r, tracks: produced.get(r.id)?.tracks ?? [], exec: true }); }
-      if (c.track_id) {
-        const t = ix.tracks.get(c.track_id); if (!t) continue;
-        const r = t.release_id ? ix.releases.get(t.release_id) : undefined;
-        if (c.role === 'producer' && r) { const e = produced.get(r.id) ?? { r, tracks: [], exec: false }; e.tracks.push(t); produced.set(r.id, e); }
-        if ((c.role === 'featured' || c.role === 'primary') && !(r && mine.has(r.id))) { const k = r?.id ?? t.id; const e = appearances.get(k) ?? { r, tracks: [] }; e.tracks.push(t); appearances.set(k, e); }
-      }
+      const r = c.release_id ? ix.releases.get(c.release_id) : undefined; if (!r) continue;
+      if (isStanfield(r)) fantasy.set(r.id, r); else if (c.role === 'primary') own.set(r.id, r); else if (c.role === 'exec_producer') exec.set(r.id, r);
     }
-    discog.sort((x, y) => (x.date ?? `${x.year}`).localeCompare(y.date ?? `${y.year}`));
-    const when = (x: { r?: Release }) => x.r?.date ?? `${x.r?.year ?? ''}`;
-    return { discog, produced: [...produced.values()].sort((x, y) => (y.r.year ?? 0) - (x.r.year ?? 0)), appearances: [...appearances.values()].sort((x, y) => when(y).localeCompare(when(x))) };
+    for (const c of credits) {
+      const t = c.track_id ? ix.tracks.get(c.track_id) : undefined; if (!t) continue;
+      const r = t.release_id ? ix.releases.get(t.release_id) : undefined;
+      if (r && isStanfield(r)) { fantasy.set(r.id, r); continue; }
+      if (c.role === 'producer') produced.push({ r, t });
+      else if (!(r && own.has(r.id)) && !appearances.some((x) => x.t.id === t.id)) appearances.push({ r, t });
+    }
+    const when = (r?: Release) => r?.date ?? `${r?.year ?? ''}`;
+    const newest = (x: { r?: Release }, y: { r?: Release }) => when(y.r).localeCompare(when(x.r));
+    const all = [...own.values()].sort((x, y) => when(x).localeCompare(when(y)));
+    return { discog: all.filter((r) => hasOwnTile(ix, r)), deluxes: all.filter((r) => isDeluxe(ix, r)), stanfield: [...fantasy.values()], produced: produced.sort(newest), exec: [...exec.values()], appearances: appearances.sort(newest) };
   }, [credits, ix]);
 
   if (!a) return <div className="empty">This artist isn't in your library. <Link to="/artists">All artists</Link></div>;
@@ -87,35 +101,51 @@ export default function ArtistPage() {
     newest: (x, y) => day(y).localeCompare(day(x)), oldest: (x, y) => day(x).localeCompare(day(y)),
     rating: (x, y) => rt(y) - rt(x) || day(y).localeCompare(day(x)), title: (x, y) => x.title.localeCompare(y.title),
   };
-  const sorted = flip([...discog].sort(sorter[discSort] ?? sorter.newest), discRev, (r) => (discSort === 'rating' ? rt(r) > 0 : true));
-  // Main sections in a fixed order; singles, leaks and guest appearances sit behind a reveal
-  // Your own types ("Stanfield Version") get a heading each; anything else unlisted goes under Other
-  const sectionOf = (t: string) => SHOWN.find(([, ts]) => ts.includes(t))?.[0] ?? (HIDDEN.flatMap(([, ts]) => ts).includes(t) ? null : RELEASE_TYPES.includes(t) ? 'Other' : t);
-  const byType = new Map<string, Release[]>();
+  const inOrder = (rs: Release[]) => flip([...rs].sort(sorter[discSort] ?? sorter.newest), discRev, (r) => (discSort === 'rating' ? rt(r) > 0 : true));
+  const sorted = inOrder(discog);
+  // Deluxe editions stay out of the way until Deluxe view is on; singles, leaks and guest appearances are lists further down
+  const headingOf = (t: string) => COVERS.find(([, ts]) => ts.includes(t))?.[0] ?? (RELEASE_TYPES.includes(t) ? 'Other' : t);
+  const byHeading = new Map<string, Release[]>();
   for (const r of sorted) {
-    const sec = sectionOf(r.type); if (!sec) continue;
-    const k = grouped ? sec : 'All releases';
-    (byType.get(k) ?? byType.set(k, []).get(k)!).push(r);
+    if (r.type === 'Deluxe' || Object.values(LISTS).includes(r.type)) continue;
+    const k = grouped ? headingOf(r.type) : 'All releases';
+    (byHeading.get(k) ?? byHeading.set(k, []).get(k)!).push(r);
   }
-  const hiddenRel = (types: string[]) => sorted.filter((r) => types.includes(r.type));
+  const listed = (type: string) => sorted.filter((r) => r.type === type);
   const labelsHere = artistLabels(ix, a.id);
-  const typeOrder = grouped ? [...SHOWN.map(([n]) => n), ...customTypes(discog), 'Other'].filter((t) => byType.has(t)) : [...byType.keys()];
   const rated = discog.map((r) => ix.ann.get(`release:${r.id}`)?.rating).filter(Boolean) as number[];
   const avg = rated.length ? rated.reduce((s, x) => s + x, 0) / rated.length : null;
   const concerts = data.concerts.filter((c) => c.artist_id === a.id);
   const save = (patch: Partial<Artist>) => upsert('artists', [{ ...a, ...patch, updated_at: now() }]);
 
-  // The song/release tables under the covers (built here so selecting can span the whole page)
-  const singles = hiddenRel(HIDDEN[0][1]); const leaks = hiddenRel(HIDDEN[1][1]); const guest = hiddenRel(HIDDEN[2][1]);
+  const singles = listed(LISTS.singles); const leaks = listed(LISTS.leaks); const guest = listed(LISTS.guest);
   const load = (rs: Release[]) => () => void st.loadReleaseTracks(rs.map((r) => r.id));
-  const prodRows = produced.flatMap(({ r, tracks, exec }) => [
-    ...(exec ? [releaseRow(ix, r, { key: `x${r.id}`, title: r.title, producers: releaseArtists(ix, r.id, 'exec_producer').map((p) => ({ name: p.name, id: p.id })), producerNote: 'exec.', src: { kind: 'release', r, exec: true } })] : []),
-    ...tracks.map((t) => trackRow(ix, t, r)),
-  ]);
-  const apRows = [...guest.map((r) => releaseRow(ix, r)), ...appearances.flatMap(({ r, tracks }) => tracks.map((t) => trackRow(ix, t, r,
-    trackArtists(ix, t.id, 'featured').some((x) => x.id === a.id) ? { onRemove: { label: `Not ${a.name} — remove this appearance`, run: () => void st.setTrackCredits(t.id, 'featured', trackArtists(ix, t.id, 'featured').filter((x) => x.id !== a.id).map((x) => x.name)) } } : {})))];
-  const singleRows = singles.map((r) => releaseRow(ix, r)); const leakRows = leaks.map((r) => releaseRow(ix, r));
-  const pickAll: Item[] = [...typeOrder.flatMap((t) => byType.get(t)!.map((r) => ({ type: 'release' as const, id: r.id }))), ...[...prodRows, ...singleRows, ...leakRows, ...apRows].map(rowItem)]
+  const prodRows = produced.map(({ t, r }) => trackRow(ix, t, r));
+  const apRows = [...guest.map((r) => releaseRow(ix, r)), ...appearances.map(({ r, t }) => trackRow(ix, t, r,
+    trackArtists(ix, t.id, 'featured').some((x) => x.id === a.id) ? { onRemove: { label: `Not ${a.name} — remove this appearance`, run: () => void st.setTrackCredits(t.id, 'featured', trackArtists(ix, t.id, 'featured').filter((x) => x.id !== a.id).map((x) => x.name)) } } : {}))];
+
+  // Every section on the page, in its usual order. Dragging changes the order only until you next open the page.
+  type Sec = { id: string; name: string; covers?: Release[]; list?: { id: string; rows: CreditRow[]; onOpen?: () => void }; node?: React.ReactNode };
+  const headings = grouped ? [...COVERS.map(([n]) => n), ...customTypes(discog), 'Other'] : ['All releases'];
+  const usual: Sec[] = [
+    ...headings.map((n): Sec => ({ id: n, name: n, covers: byHeading.get(n) })),
+    { id: 'Stanfield', name: 'Stanfield', covers: inOrder(stanfield) },
+    { id: 'Production', name: 'Production', list: { id: 'production', rows: prodRows } },
+    { id: 'Executive producer', name: 'Executive producer', covers: inOrder(exec) },
+    { id: 'Singles', name: 'Singles', list: { id: 'singles', rows: singles.map((r) => releaseRow(ix, r)), onOpen: load(singles) } },
+    { id: 'Leaks', name: 'Leaks', list: { id: 'leaks', rows: leaks.map((r) => releaseRow(ix, r)), onOpen: load(leaks) } },
+    { id: 'Appearances', name: 'Appearances', list: { id: 'appearances', rows: apRows, onOpen: load(guest) } },
+    { id: 'Seen live', name: 'Seen live', node: concerts.length > 0 && <><h2 className="h-sec">Seen live</h2>
+      {concerts.map((c) => <div key={c.id} className="row" style={{ padding: '4px 0' }}><span className="num muted">{fmtDate(c.date)}</span><strong>{c.tour}</strong><span className="muted">{c.venue}, {c.location}</span></div>)}</> },
+  ];
+  // Deluxe view: every deluxe they have in one place, wherever else it's shown
+  if (deluxe) usual.splice(grouped ? 2 : 1, 0, { id: 'Deluxe editions', name: 'Deluxe editions', covers: inOrder(deluxes) });
+  const there = usual.filter((s) => s.covers?.length || s.list?.rows.length || s.node);
+  const usualIds = there.map((s) => s.id);
+  const ids = arrange(usualIds, order);
+  const sections = ids.map((x) => there.find((s) => s.id === x)!);
+  const moved = ids.join('|') !== usualIds.join('|');
+  const pickAll: Item[] = sections.flatMap((s) => [...(s.covers ?? []).map((r) => ({ type: 'release' as const, id: r.id })), ...(s.list?.rows ?? []).map(rowItem)])
     .filter((x, i, arr) => arr.findIndex((y) => y.type === x.type && y.id === x.id) === i);
 
   async function quickLink() {
@@ -132,10 +162,12 @@ export default function ArtistPage() {
     <SelectionProvider all={pickAll}>
     <div>
       <div className="hero person">
-        <Cover src={a.image_url} title={a.name} eager round />
+        <button type="button" className="list-cover photo-btn" title="Change picture, or find one online" aria-label={`Change ${a.name}'s picture`} onClick={() => setPhoto(true)}>
+          <Cover src={a.image_url} title={a.name} eager round /><span className="list-cover-edit">Change</span></button>
         <div>
-          <PageKicker type="artist" id={a.id} label={<>{a.is_producer ? 'Artist and producer' : 'Artist'}{a.aliases.length ? ` · also ${a.aliases.join(', ')}` : ''}</>} onEdit={() => setEditing(true)} />
+          {details && <PageKicker type="artist" id={a.id} label={<>{a.is_producer ? 'Artist and producer' : 'Artist'}{a.aliases.length ? ` · also ${a.aliases.join(', ')}` : ''}</>} onEdit={() => setEditing(true)} />}
           <h1 className="hero-name">{a.name}</h1>
+          {details && <>
           {members.length > 0 && <div className="hero-people"><span className="muted">Members </span>{members.map((m, i) => { const ma = m.id ? ix.artists.get(m.id) : undefined; return (
             <span key={`${m.name}${i}`} style={m.end ? { opacity: 0.75 } : undefined}>{i ? ', ' : ''}{ma ? <Link to={`/artist/${ma.id}`} style={{ fontWeight: 600 }}>{ma.name}</Link> : <span>{m.name}</span>}
               {years(m) && <span className="muted small"> ({years(m)})</span>}
@@ -147,7 +179,7 @@ export default function ArtistPage() {
           {memberOf.length > 0 && <div className="hero-people"><span className="muted">Member of </span>{memberOf.map(({ group, m }, i) => <span key={group.id}>{i ? ', ' : ''}<Link to={`/artist/${group.id}`} style={{ fontWeight: 600 }}>{group.name}</Link>{years(m) && <span className="muted small"> ({years(m)})</span>}</span>)}</div>}
           <div className="hero-meta">
             {showCounts && <span>{discog.length} release{discog.length === 1 ? '' : 's'}</span>}
-            {showCounts && produced.length > 0 && <span>{produced.length} produced</span>}
+            {showCounts && produced.length > 0 && <span>{produced.length} song{produced.length === 1 ? '' : 's'} produced</span>}
             {ix.lastByArtist.get(a.id) && <span>Latest release {fmtDate(ix.lastByArtist.get(a.id))}</span>}
             {avg !== null && <span className="num">Your average {avg.toFixed(1)} ★ across {rated.length}</span>}
           </div>
@@ -155,15 +187,18 @@ export default function ArtistPage() {
           {labelsHere.length > 0 && <div className="row" style={{ marginTop: 8, gap: 5 }}>
             {labelsHere.slice(0, 8).map(({ label, manual, n }) => <Link key={label.id} className="chip" to={`/label/${label.id}`} title={manual ? 'Set by you' : `${n} release${n === 1 ? '' : 's'}`}>{label.name}</Link>)}
           </div>}
+          </>}
         </div>
       </div>
       <div className="row">
         <button className="btn" onClick={() => setAddingRel(true)}>Add a release</button>
         <SelectButton />
         <AddToList type="artist" id={a.id} />
-        <MoreMenu>
-        <button className="btn" disabled={!!busy} onClick={quickLink}>Find links &amp; photo</button>
         <button className="btn" onClick={() => setDisco(true)}>Import discography</button>
+        <button className={`btn${deluxe ? ' on' : ''}`} aria-pressed={deluxe} disabled={!deluxes.length} title={deluxes.length ? 'Show every deluxe edition they have under its own heading' : 'No deluxe editions yet'} onClick={() => setDeluxe(!deluxe)}>Deluxe view</button>
+        <button className={`btn${details ? ' on' : ''}`} aria-expanded={details} onClick={() => setDetails(!details)}>Details</button>
+        {details && <MoreMenu>
+        <button className="btn" disabled={!!busy} onClick={quickLink}>Find links &amp; photo</button>
         <button className="btn" disabled={!discog.some((r) => !r.links.apple)} onClick={() => { linkQueue.add('release', discog.filter((r) => !r.links.apple || !r.artwork_url).map((r) => r.id)); say('Linking releases in the background'); }}>Link all releases</button>
         <button className="btn" onClick={() => setMerging(true)}>Merge…</button>
         <button className="btn" disabled={!!busy} title="Looks up band members on MusicBrainz" onClick={async () => {
@@ -183,12 +218,13 @@ export default function ArtistPage() {
         <select className="select" value={(a.ext.show_in_artists as string) ?? ''} onChange={(e) => void save({ ext: { ...a.ext, show_in_artists: e.target.value || undefined } })} aria-label="Show in Artists" title="Whether this person appears on the Artists page">
           <option value="">Artists page: auto ({shownInArtists(ix, { ...a, ext: { ...a.ext, show_in_artists: undefined } }) ? 'shown' : 'hidden'})</option><option value="always">Artists page: always</option><option value="never">Artists page: never</option></select>
         <button className="btn" disabled={featBusy} title="Looks for “feat. / ft. / with …” this artist in every song title" onClick={async () => { setFeatBusy(true); try { const n = await st.findFeaturesFor(a); st.say(n ? `Found ${n} new feature${n > 1 ? 's' : ''}` : 'No new features found'); } catch (e) { st.say((e as Error).message); } finally { setFeatBusy(false); } }}>{featBusy ? 'Searching…' : 'Find features'}</button>
-        </MoreMenu>
+        </MoreMenu>}
         {busy && <span className="small muted">{busy}</span>}
       </div>
 
       <div style={{ marginTop: 18 }}>
         <div>
+          {details && <>
           <OldNotes type="artist" id={a.id} />
           {a.bio && <p style={{ marginTop: 0 }}>{bioOpen || a.bio.length < 420 ? a.bio : `${a.bio.slice(0, 420)}… `}{a.bio.length >= 420 && <button className="btn sm ghost" onClick={() => setBioOpen(!bioOpen)}>{bioOpen ? 'Less' : 'More'}</button>}</p>}
           {discog.length > 0 && <div className="row" style={{ marginTop: 8 }}>
@@ -196,25 +232,24 @@ export default function ArtistPage() {
             <label className="row"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> Group by type</label>
             <label className="row"><input type="checkbox" checked={showCounts} onChange={(e) => setShowCounts(e.target.checked)} /> Show counts</label>
           </div>}
+          </>}
           {!discog.length && <div className="empty">No releases yet. <br /><button className="btn" onClick={() => setDisco(true)}>Import discography</button></div>}
-          {typeOrder.map((t) => { const order = byType.get(t)!.map((r) => ({ type: 'release' as const, id: r.id })); return <GridSection key={t} name={t} count={showCounts ? byType.get(t)!.length : undefined}>
-            <div className="grid tight">{byType.get(t)!.map((r, i) => <PickTile key={r.id} item={order[i]} order={order}><ReleaseTile r={r} showArtist={r.artist_credit !== a.name} /></PickTile>)}</div>
-          </GridSection>; })}
-          <div style={{ marginTop: 22 }}>
-            <CreditSection id="production" title="Production" rows={prodRows} />
-            <CreditSection id="singles" title="Singles" rows={singleRows} onOpen={load(singles)} />
-            <CreditSection id="leaks" title="Leaks" rows={leakRows} onOpen={load(leaks)} />
-            <CreditSection id="appearances" title="Appearances" rows={apRows} onOpen={load(guest)} />
+          {discog.length > 0 && !deluxe && discog.every((r) => r.type === 'Deluxe') && <div className="empty">Only deluxe editions here. <button className="btn" onClick={() => setDeluxe(true)}>Deluxe view</button></div>}
+          <div className={sections.length > 1 ? 'artist-body' : undefined}>
+            {sections.length > 1 && <SectionNav sections={sections} onOrder={setOrder} onReset={moved ? () => setOrder(null) : undefined} />}
+            <div className="artist-secs">{sections.map((s) => { const picks = s.covers?.map((r) => ({ type: 'release' as const, id: r.id })) ?? []; return (
+              <SectionWrap key={s.id} id={s.id} name={s.name} ids={ids} drag={drag} onOrder={setOrder}>
+                {s.covers ? <GridSection name={s.name} count={showCounts ? s.covers.length : undefined}>
+                  <div className="grid tight">{s.covers.map((r, i) => <PickTile key={r.id} item={picks[i]} order={picks}><ReleaseTile r={r} showArtist={r.artist_credit !== a.name} /></PickTile>)}</div>
+                </GridSection> : s.list ? <CreditSection id={s.list.id} title={s.name} rows={s.list.rows} onOpen={s.list.onOpen} /> : s.node}
+              </SectionWrap>); })}</div>
           </div>
-          {concerts.length > 0 && <section>
-            <h2 className="h-sec">Seen live</h2>
-            {concerts.map((c) => <div key={c.id} className="row" style={{ padding: '4px 0' }}><span className="num muted">{fmtDate(c.date)}</span><strong>{c.tour}</strong><span className="muted">{c.venue}, {c.location}</span></div>)}
-          </section>}
           <div style={{ marginTop: 40 }}><button className="btn danger" onClick={async () => { if (confirm(`Delete ${a.name}? Their releases stay in your library.`)) { await st.deleteArtist(a.id); nav('/artists'); } }}>Delete artist</button></div>
         </div>
       </div>
 
       {editLinks && <LinksEditor links={a.links} onClose={() => setEditLinks(false)} onSave={(links) => save({ links })} />}
+      {photo && <PhotoPicker artist={a} onClose={() => setPhoto(false)} onSave={(patch) => save(patch)} />}
       {editing && <ArtistForm artist={a} onClose={() => setEditing(false)} />}
       {addingRel && <ReleaseForm defaults={{ artist_credit: a.name }} onClose={() => setAddingRel(false)} />}
       {disco && <DiscographyImporter artist={a} onClose={() => setDisco(false)} />}
@@ -223,6 +258,19 @@ export default function ArtistPage() {
     </div>
     </SelectionProvider>
   );
+}
+
+/** Change an artist's picture. Looks them up on Spotify, Apple Music and Deezer straight away, so there's usually one to pick. */
+function PhotoPicker({ artist: a, onClose, onSave }: { artist: Artist; onClose: () => void; onSave: (p: Partial<Artist>) => Promise<unknown> }) {
+  const { say } = useStore();
+  const [found, setFound] = useState<{ photos: Photo[]; links: Artist['links'] } | null>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { let live = true; void artistPhotos(a).then((r) => live && setFound(r), () => live && setFound({ photos: [], links: {} })); return () => { live = false; }; }, [a.id]);
+  return <ImagePicker title={`Picture of ${a.name}`} onClose={onClose} resetLabel={a.image_url ? 'Remove picture' : undefined}
+    onSet={async (u) => { await onSave({ image_url: u, links: { ...(u && found?.links), ...a.links } }); say(u ? 'Picture updated' : 'Picture removed'); }}
+    top={(pick) => <div style={{ marginBottom: 18 }}><div className="label">Found online</div>
+      {!found ? <div className="small muted">Looking on Spotify, Apple Music and Deezer…</div> : !found.photos.length ? <div className="small muted">Nothing found for {a.name}. Upload or paste one instead.</div>
+        : <div className="photo-choices">{found.photos.map((p) => <button type="button" key={p.url} onClick={() => pick(p.url)}><img src={p.url} alt={`${a.name} on ${p.from}`} /><span className="small">{p.from}</span></button>)}</div>}</div>} />;
 }
 
 export function ArtistForm({ artist, onClose }: { artist?: Artist; onClose: () => void }) {
@@ -303,7 +351,7 @@ function DiscographyImporter({ artist, onClose }: { artist: Artist; onClose: () 
   const [impSort, setImpSort] = usePref<{ col: string; asc: boolean }>('import.sort', { col: 'date', asc: true });
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [impQ, setImpQ] = useState('');
-  const [types, setTypes] = useState<Set<string>>(new Set(['Album', 'Mixtape', 'EP', 'Compilation', 'Soundtrack', 'Live', 'Other']));
+  const [types, setTypes] = useState<Set<string>>(new Set()); // nothing shown or ticked until you choose
   const [mbChoices, setMbChoices] = useState<{ id: string; name: string; disambiguation?: string; country?: string }[] | null>(null);
 
   async function load(mbidOverride?: string) {
@@ -336,7 +384,6 @@ function DiscographyImporter({ artist, onClose }: { artist: Artist; onClose: () 
       }
       const list = [...map.values()].sort((x, y) => (x.date ?? '9').localeCompare(y.date ?? '9'));
       setRows(list);
-      setSel(new Set(list.filter((r) => !r.have && ['Album', 'Mixtape', 'EP'].includes(r.type)).map((r) => r.key)));
       setStatus(!apple.length && !mb.length ? 'Nothing found. Check the artist name, or add releases by hand.' : `${apple.length} from Apple Music, ${mb.length} from MusicBrainz`);
     } catch (e) { setStatus((e as Error).message); }
   }
@@ -365,7 +412,7 @@ function DiscographyImporter({ artist, onClose }: { artist: Artist; onClose: () 
 
   const sortVal = (r: NonNullable<typeof rows>[number], c: string) => c === 'title' ? r.title : c === 'type' ? r.type : c === 'source' ? [r.apple && 'Apple', r.mb && 'MB'].filter(Boolean).join(' + ') : r.date ?? '';
   const qn = norm(impQ);
-  const visible = (rows?.filter((r) => (qn ? norm(`${r.title} ${r.credit ?? ''}`).includes(qn) : types.has(r.type) || (r.type === 'Single' && types.has('Single')))) ?? [])
+  const visible = (rows?.filter((r) => (qn ? norm(`${r.title} ${r.credit ?? ''}`).includes(qn) : types.has(r.type))) ?? [])
     .slice().sort((x, y) => { const a = sortVal(x, impSort.col), b = sortVal(y, impSort.col); if (!a !== !b) return a ? -1 : 1; const c = a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }); return impSort.asc ? c : -c; });
   const impTh = (c: string, label: string) => <th style={{ cursor: 'pointer' }} onClick={() => setImpSort(impSort.col === c ? { col: c, asc: !impSort.asc } : { col: c, asc: true })} aria-sort={impSort.col === c ? (impSort.asc ? 'ascending' : 'descending') : undefined}>{label}{impSort.col === c ? (impSort.asc ? ' ↑' : ' ↓') : ''}</th>;
   const allTypes = [...new Set(rows?.map((r) => r.type) ?? [])];
@@ -379,12 +426,12 @@ function DiscographyImporter({ artist, onClose }: { artist: Artist; onClose: () 
       {rows && <>
         <div className="row" style={{ marginBottom: 10 }}>
           <input className="input" style={{ width: 200 }} placeholder="Search all releases…" aria-label="Search releases" value={impQ} onChange={(e) => setImpQ(e.target.value)} />
-          {allTypes.map((t) => <button key={t} className={`chip${types.has(t) ? ' on' : ''}`} onClick={() => { const n = new Set(types); if (n.has(t)) n.delete(t); else n.add(t); setTypes(n); }}>{t} {rows.filter((r) => r.type === t).length}</button>)}
+          {allTypes.map((t) => <button key={t} className={`chip${types.has(t) ? ' on' : ''}`} onClick={() => { const n = new Set(types); if (n.has(t)) { n.delete(t); setSel(new Set([...sel].filter((k) => rows.find((r) => r.key === k)?.type !== t))); } else n.add(t); setTypes(n); }}>{t} {rows.filter((r) => r.type === t).length}</button>)}
           <span className="spacer" />
-          <button className="btn sm" onClick={() => setSel(new Set(visible.filter((r) => !r.have).map((r) => r.key)))}>Select all shown</button>
+          <button className="btn sm" disabled={!visible.length} onClick={() => setSel(new Set(visible.filter((r) => !r.have).map((r) => r.key)))}>Select all shown</button>
           <button className="btn sm" onClick={() => setSel(new Set())}>Select none</button>
         </div>
-        <div style={{ maxHeight: '55vh', overflowY: 'auto' }}><table className="table">
+        {!qn && !types.size ? <div className="empty">Pick the types you want to see, or search.</div> : <div style={{ maxHeight: '55vh', overflowY: 'auto' }}><table className="table">
           <thead><tr><th /><th />{impTh('title', 'Name')}{impTh('type', 'Type')}{impTh('date', 'Date')}{impTh('source', 'Source')}<th /></tr></thead><tbody>{visible.map((r) => (
           <tr key={r.key} style={{ opacity: r.have ? .55 : 1 }}>
             <td style={{ width: 30 }}><input type="checkbox" disabled={!!r.have} checked={sel.has(r.key)} aria-label={`Select ${r.title}`} onChange={(e) => { const n = new Set(sel); if (e.target.checked) n.add(r.key); else n.delete(r.key); setSel(n); }} /></td>
@@ -393,7 +440,7 @@ function DiscographyImporter({ artist, onClose }: { artist: Artist; onClose: () 
             <td className="muted">{r.type}</td><td className="num muted">{r.date}</td>
             <td className="small muted">{[r.apple && 'Apple', r.mb && 'MB'].filter(Boolean).join(' + ')}</td>
             <td className="small">{r.have ? <Link to={`/release/${r.have.id}`}>In library</Link> : ''}</td>
-          </tr>))}</tbody></table></div>
+          </tr>))}</tbody></table></div>}
         <div className="row" style={{ marginTop: 14 }}><span className="spacer" /><button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary" disabled={!sel.size} onClick={importSel}>Add {sel.size} to library</button></div>
       </>}

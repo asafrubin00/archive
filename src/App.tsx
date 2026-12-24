@@ -1,3 +1,4 @@
+import { isStanfield } from './lib/editions';
 import { fetchMembers } from './lib/members';
 import ReviewImport from './pages/ReviewImport';
 import TidyArtists from './pages/TidyArtists';
@@ -55,11 +56,12 @@ function GlobalSearch() {
     const starts = (s: string) => (norm(s).startsWith(n) ? 0 : 1);
     const artists = data.artists.filter((a) => hit(a.name) || a.aliases.some(hit)).sort((a, b) => starts(a.name) - starts(b.name) || a.name.length - b.name.length).slice(0, 6)
       .map((a) => ({ to: `/artist/${a.id}`, title: a.name, sub: a.is_producer ? 'Artist · producer' : 'Artist', img: a.image_url, round: true }));
-    const releases = data.releases.filter((r) => hit(r.title) || hit(`${r.artist_credit} ${r.title}`)).sort((a, b) => starts(a.title) - starts(b.title)).slice(0, 8)
-      .map((r) => ({ to: `/release/${r.id}`, title: r.title, sub: `${r.artist_credit} · ${r.type} · ${r.year ?? ''}`, img: r.artwork_url, round: false }));
-    const tracks = data.tracks.filter((t) => hit(t.title)).slice(0, 6)
+    const found = data.releases.filter((r) => hit(r.title) || hit(`${r.artist_credit} ${r.title}`)).sort((a, b) => starts(a.title) - starts(b.title));
+    const card = (r: typeof found[0]) => ({ to: `/release/${r.id}`, title: r.title, sub: `${r.artist_credit} · ${r.type} · ${r.year ?? ''}`, img: r.artwork_url, round: false });
+    const releases = found.filter((r) => !isStanfield(r)).slice(0, 8).map(card); const stanfield = found.filter(isStanfield).slice(0, 4).map(card);
+    const tracks = data.tracks.filter((t) => hit(t.title) && !isStanfield(ix.releases.get(t.release_id ?? ''))).slice(0, 6)
       .map((t) => { const r = t.release_id ? ix.releases.get(t.release_id) : undefined; return { to: `/track/${t.id}`, title: t.title, sub: `Song · ${t.artist_credit ?? r?.artist_credit ?? ''}${r ? ` · ${r.title}` : ''}`, img: r?.artwork_url, round: false }; });
-    return [{ g: 'Artists', items: artists }, { g: 'Releases', items: releases }, { g: 'Songs', items: tracks }].filter((x) => x.items.length);
+    return [{ g: 'Artists', items: artists }, { g: 'Releases', items: releases }, { g: 'Songs', items: tracks }, { g: 'Stanfield', items: stanfield }].filter((x) => x.items.length);
   }, [q, data, ix]);
   const flat = results.flatMap((r) => r.items);
   const go = (to: string) => { nav(to); setOpen(false); setQ(''); (document.activeElement as HTMLElement)?.blur(); };

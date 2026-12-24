@@ -24,6 +24,7 @@ function buildIndex(d: DataSet) {
     creditsByRelease: groupBy(d.credits, (c) => c.release_id),
     creditsByTrack: groupBy(d.credits, (c) => c.track_id),
     creditsByArtist: groupBy(d.credits, (c) => c.artist_id),
+    editionsByRelease: groupBy(d.releases, (r) => r.ext.edition_of as string | undefined),
     tracksByRelease: groupBy(d.tracks, (t) => t.release_id),
     scoresByRelease: groupBy(d.critic_scores, (s) => s.release_id),
     itemsByList: groupBy(d.list_items, (i) => i.list_id),
@@ -42,7 +43,7 @@ const releaseDay = (r: Release) => r.date ?? (r.year ? `${r.year}-01-01` : '');
 /** Most recent (already out) release date per artist and per label — for "recently released" sorting. */
 function recency(d: DataSet) {
   const today = new Date().toISOString().slice(0, 10);
-  const rel = new Map(d.releases.map((r) => [r.id, releaseDay(r)]));
+  const rel = new Map(d.releases.filter((r) => !/stanfield/i.test(r.type)).map((r) => [r.id, releaseDay(r)]));
   const lastByArtist = new Map<string, string>(); const lastProducedByArtist = new Map<string, string>();
   const trackRel = new Map(d.tracks.map((t) => [t.id, t.release_id]));
   for (const c of d.credits) {

@@ -5,6 +5,7 @@ import { ArtistTile, Cover, fmtDate } from '../components/ui';
 import type { Artist, Release } from '../lib/types';
 import { linkQueue } from '../lib/queue';
 import { usePageState } from '../lib/nav';
+import { isStanfield } from '../lib/editions';
 import { norm, shownInArtists, useStore } from '../lib/store';
 import { ArtistForm } from './ArtistPage';
 
@@ -36,7 +37,7 @@ export default function Artists({ producers }: { producers: boolean }) {
       .filter((a) => producers || who === 'all' || shownInArtists(ix, a) === (who === 'shown'))
       .filter((a) => { const an = ix.ann.get(`artist:${a.id}`); return !favOnly || an?.favorite; })
       .map((a) => {
-        const cr = ix.creditsByArtist.get(a.id) ?? [];
+        const cr = (ix.creditsByArtist.get(a.id) ?? []).filter((c) => !isStanfield(ix.releases.get(c.release_id ?? ix.tracks.get(c.track_id ?? '')?.release_id ?? '')));
         const count = producers
           ? new Set(cr.filter((c) => c.role === 'producer' || c.role === 'exec_producer').map((c) => c.release_id ?? ix.tracks.get(c.track_id!)?.release_id)).size
           : cr.filter((c) => c.role === 'primary' && c.release_id).length;

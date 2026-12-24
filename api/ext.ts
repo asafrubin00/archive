@@ -37,6 +37,8 @@ const SOURCES: Record<string, (path: string, qs: URLSearchParams, env: Env) => {
   openlibrary: (p, qs) => (/^(search\.json|works\/OL\d+W\.json)$/.test(p) ? { url: `https://openlibrary.org/${p}?${qs}`, headers: { 'User-Agent': UA } } : 'bad path'),
   steam: (p, qs) => (/^api\/(storesearch|appdetails)$/.test(p) ? { url: `https://store.steampowered.com/${p}?${qs}` } : 'bad path'),
   igdb: () => 'handled separately',
+  spotifyart: () => 'handled separately',
+  appleart: () => 'handled separately',
   caa: (p) => ({ url: `https://coverartarchive.org/${p}`, headers: { 'User-Agent': UA } }),
 };
 
@@ -79,6 +81,28 @@ async function igdb(path: string, qs: URLSearchParams, env: Env): Promise<{ stat
   const r = await fetch('https://api.igdb.com/v4/games', { method: 'POST', headers: { 'Client-ID': id, Authorization: `Bearer ${igdbToken.token}`, Accept: 'application/json' }, body });
   if (r.status === 401) igdbToken = null;
   return { status: r.status, body: await r.text() };
+}
+
+/** An artist's picture from their public Spotify or Apple Music page: no key needed. Only ever asks for an artist page on those two sites. */
+export async function artistPicture(src: string, qs: URLSearchParams): Promise<{ status: number; body: string }> {
+  const out = (image: string | null) => ({ status: 200, body: JSON.stringify({ image }) });
+  if (src === 'spotifyart') {
+    const id = (qs.get('url') ?? '').match(/^https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?artist\/([A-Za-z0-9]{10,40})(?:[/?#]|$)/)?.[1];
+    if (!id) return { status: 400, body: JSON.stringify({ error: 'Not a Spotify artist page' }) };
+    const r = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/artist/${id}`)}`, { headers: { Accept: 'application/json', 'User-Agent': UA } });
+    if (!r.ok) return { status: r.status, body: JSON.stringify({ error: `Spotify returned ${r.status}` }) };
+    return out((await r.json() as { thumbnail_url?: string }).thumbnail_url ?? null);
+  }
+  const id = qs.get('id') ?? '';
+  if (!/^\d{1,15}$/.test(id)) return { status: 400, body: JSON.stringify({ error: 'Bad Apple Music id' }) };
+  const r = await fetch(`https://music.apple.com/gb/artist/${id}`, { headers: { Accept: 'text/html', 'User-Agent': UA } });
+  if (!r.ok) return { status: r.status, body: JSON.stringify({ error: `Apple Music returned ${r.status}` }) };
+  return out(applePicture(await r.text()));
+}
+/** The picture an Apple Music page offers for sharing, as a square. Artists with no picture of their own get Apple's logo there: that's skipped. */
+export function applePicture(html: string): string | null {
+  const u = html.match(/<meta[^>]+property="og:image"[^>]*>/)?.[0].match(/content="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&');
+  return u && /^https:\/\/[a-z0-9-]+\.mzstatic\.com\/image\/thumb\//.test(u) ? u.replace(/\/[^/]+$/, '/1000x1000cc.jpg') : null;
 }
 
 const verified = new Map<string, number>();
@@ -125,6 +149,10 @@ export async function proxy(rawQuery: string, authHeader: string | undefined, en
 export async function callSource(src: string, path: string, qs: URLSearchParams, env: Env): Promise<{ status: number; body: string; type: string }> {
   if (src === 'igdb') {
     try { return { ...(await igdb(path, qs, env)), type: 'application/json' }; }
+    catch (e) { return { status: 502, body: JSON.stringify({ error: (e as Error).message }), type: 'application/json' }; }
+  }
+  if (src === 'spotifyart' || src === 'appleart') {
+    try { return { ...(await artistPicture(src, qs)), type: 'application/json' }; }
     catch (e) { return { status: 502, body: JSON.stringify({ error: (e as Error).message }), type: 'application/json' }; }
   }
   const target = SOURCES[src]?.(path, qs, env) ?? `Unknown source "${src}"`;

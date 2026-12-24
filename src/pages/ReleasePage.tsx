@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AddToList, AnnotationPanel, Cover, Credits, fmtDate, fmtMs, LinkBar, LinksEditor, Modal, QuickRate } from '../components/ui';
+import { AddToList, AlbumCover, Cover, Credits, fmtDate, fmtMs, LinkBar, LinksEditor, Modal, QuickRate } from '../components/ui';
 import { autoLinkRelease, findReleaseLabels, followLinks, tracklistSources } from '../lib/enrich';
 import AddToPlaylist from '../components/AddToPlaylist';
-import { editionMode, editionOf, editionsOf, extraSongs, findOriginal, isInstrumental, looksLikeEdition } from '../lib/editions';
+import ReviewPanel from '../components/ReviewPanel';
+import { DeluxeAdder, DeluxePanels, ShowAs } from '../components/Deluxe';
+import { editionOf, findOriginal, isStanfield, looksLikeEdition, setEditionShow, unlinkEdition } from '../lib/editions';
 import BulkBar from '../components/BulkBar';
 import { PickRow, SelectButton, SelectionProvider } from '../components/Select';
 import { player, usePlayer } from '../lib/player';
@@ -23,8 +25,10 @@ import { songFeatures } from '../lib/features';
 import { type Artist, type Release, type Track } from '../lib/types';
 import { now, uid } from '../lib/util';
 
-export default function ReleasePage() {
-  const { id } = useParams();
+/** Keyed by album, so Details and anything half-open start fresh on each one. */
+export default function ReleasePage() { const { id } = useParams(); return <ReleaseView key={id} id={id!} />; }
+
+function ReleaseView({ id }: { id: string }) {
   const st = useStore();
   const { ix, upsert, say } = st;
   const nav = useNavigate();
@@ -34,7 +38,9 @@ export default function ReleasePage() {
   const [matching, setMatching] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [editTracks, setEditTracks] = useState(false);
-  const [pickingArt, setPickingArt] = useState(false);
+  const [pickingArt, setPickingArt] = useState<string | null>(null); // whose cover: this album's, or the deluxe one you've flicked to
+  const [details, setDetails] = useState(false);
+  const [addingDeluxe, setAddingDeluxe] = useState(false);
   const [busy, setBusy] = useState('');
   const [embed, setEmbed] = useState<'apple' | 'youtube' | 'soundcloud' | null>(null);
   const [yt, setYt] = useState<Awaited<ReturnType<typeof youtubeSearch>> | null>(null);
@@ -149,9 +155,8 @@ export default function ReleasePage() {
     <SelectionProvider all={trackItems}>
     <div>
       <div className="hero">
-        <button type="button" className="list-cover" title="Change cover" onClick={() => setPickingArt(true)} style={{ padding: 0, border: 0, background: 'none', cursor: 'pointer', display: 'block', width: '100%' }}>
-          <Cover src={r.artwork_url} title={r.title} eager /><span className="list-cover-edit">Change cover</span>
-        </button>
+        <AlbumCover r={r} title={r.title} eager wrap={(c, whose) => <button type="button" className="list-cover" title="Change cover" onClick={() => setPickingArt(whose ?? r.id)} style={{ padding: 0, border: 0, background: 'none', cursor: 'pointer', display: 'block', width: '100%' }}>
+          {c}<span className="list-cover-edit">Change cover</span></button>} />
         <div>
           <div className="muted" style={{ marginBottom: 8 }}>{r.type}</div>
           <h1 className="hero-title">{r.title}</h1>
@@ -165,10 +170,10 @@ export default function ReleasePage() {
         </div>
       </div>
 
-      <div style={{ margin: '22px 0' }}><LinkBar links={r.links} kind="release" name={r.title} artist={artistName} onEdit={() => setEditLinks(true)}
-        extra={<a className="link search" href={fantanoSearch(r.title, artistName)} target="_blank" rel="noreferrer">Fantano</a>} /></div>
+      {details && <div style={{ margin: '22px 0' }}><LinkBar links={r.links} kind="release" name={r.title} artist={artistName} onEdit={() => setEditLinks(true)}
+        extra={<a className="link search" href={fantanoSearch(r.title, artistName)} target="_blank" rel="noreferrer">Fantano</a>} /></div>}
 
-      <div className="row" style={{ marginBottom: 8 }}>
+      <div className="row" style={{ margin: details ? '0 0 8px' : '22px 0 8px' }}>
         <button className="btn primary" disabled={!!busy} onClick={quickLink}>Find links &amp; artwork</button>
         <button className="btn" disabled={!!busy} onClick={() => setMatching(true)}>Match by hand</button>
         <button className="btn" disabled={!!busy} onClick={() => setChoosing(true)} title="Choose where the tracklist comes from">{tracks.length ? 'Replace tracklist' : 'Get tracklist'}</button>
@@ -177,17 +182,19 @@ export default function ReleasePage() {
         {!relLabels.length && <button className="btn" disabled={!!busy || !(r.ext.deezer_id || r.ext.mbid || r.ext.apple_id)} onClick={findLabels} title="From Deezer, MusicBrainz or Apple Music">Find labels</button>}
         <AddToList type="release" id={r.id} />
         <button className="btn" onClick={() => setEditing(true)}>Edit</button>
+        {!editionOf(r) && !isStanfield(r) && <button className="btn" onClick={() => setAddingDeluxe(true)}>Add Deluxe</button>}
+        <button className={`btn${details ? ' on' : ''}`} aria-expanded={details} onClick={() => setDetails(!details)}>Details</button>
         {busy && <span className="small muted">{busy}</span>}
       </div>
 
-      <div className="two" style={{ marginTop: 24 }}>
+      <div className="two album" style={{ marginTop: 24 }}>
         <div>
-          <div className="row" style={{ marginBottom: 10 }}>
+          {details && <div className="row" style={{ marginBottom: 10 }}>
             {ae && <button className={`chip${embed === 'apple' ? ' on' : ''}`} onClick={() => setEmbed(embed === 'apple' ? null : 'apple')}>Play on Apple Music</button>}
             {ye && <button className={`chip${embed === 'youtube' ? ' on' : ''}`} onClick={() => setEmbed(embed === 'youtube' ? null : 'youtube')}>Play on YouTube</button>}
             {se && <button className={`chip${embed === 'soundcloud' ? ' on' : ''}`} onClick={() => setEmbed(embed === 'soundcloud' ? null : 'soundcloud')}>Play on SoundCloud</button>}
             {!ye && <button className="chip" disabled={!!busy} onClick={findYoutube}>Find on YouTube</button>}
-          </div>
+          </div>}
           {embed === 'apple' && ae && <iframe className="embed" title="Apple Music player" src={ae} height={450} allow="autoplay *; encrypted-media *; clipboard-write" sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-top-navigation-by-user-activation" />}
           {embed === 'soundcloud' && se && <iframe className="embed" title="SoundCloud player" src={se} height={400} allow="autoplay" />}
           {embed === 'youtube' && ye && <iframe className="embed" title="YouTube player" src={ye} style={{ aspectRatio: '16/9' }} allow="encrypted-media; picture-in-picture" allowFullScreen />}
@@ -228,14 +235,14 @@ export default function ReleasePage() {
                 </PickRow>);
             })}</ol>
           )}
-          <EditionSongs release={r} tracks={tracks} />
+          <DeluxePanels release={r} tracks={tracks} />
 
           <h2 className="h-sec">Critics</h2>
           <CriticScores release={r} artistName={artistName} />
         </div>
 
         <div className="stack">
-          <AnnotationPanel type="release" id={r.id} extra={<CriticLines release={r} />} />
+          <ReviewPanel type="release" id={r.id} title={r.title} extra={<CriticLines release={r} />} />
           {producers.length > 0 && <div className="panel">
             <div className="label">Producers</div>
             {producers.map(({ a, exec, n }) => <div key={a.id} className="row" style={{ padding: '3px 0' }}>
@@ -253,8 +260,9 @@ export default function ReleasePage() {
 
       {editLinks && <LinksEditor links={r.links} onClose={() => setEditLinks(false)} onSave={(links) => void saveLinks(links)} />}
       {editing && <ReleaseForm release={r} onClose={() => setEditing(false)} />}
-      {pickingArt && <ImagePicker title="Cover" onClose={() => setPickingArt(false)} resetLabel={r.artwork_url ? 'Remove cover' : undefined}
-        onSet={async (u) => { await save({ artwork_url: u, ext: { ...r.ext, art_manual: u ? now() : undefined } }); say(u ? 'Cover updated' : 'Cover removed'); }} />}
+      {pickingArt && (() => { const x = ix.releases.get(pickingArt) ?? r; return <ImagePicker title={x.id === r.id ? 'Cover' : `Cover of ${x.title}`} onClose={() => setPickingArt(null)} resetLabel={x.artwork_url ? 'Remove cover' : undefined}
+        onSet={async (u) => { await upsert('releases', [{ ...x, artwork_url: u, ext: { ...x.ext, art_manual: u ? now() : undefined }, updated_at: now() }]); say(u ? 'Cover updated' : 'Cover removed'); }} />; })()}
+      {addingDeluxe && <DeluxeAdder original={r} artistName={artistName} onClose={() => setAddingDeluxe(false)} />}
       {choosing && <TracklistChooser release={r} hasTracks={tracks.length > 0} onClose={() => setChoosing(false)} onAppleSearch={() => { setChoosing(false); void fetchTracks(); }} />}
       {matching && <MatchWizard release={r} artistName={artistName} onClose={() => setMatching(false)} />}
       <BulkBar />
@@ -292,7 +300,7 @@ function CriticScores({ release, artistName }: { release: Release; artistName: s
 }
 
 // ——— Add / edit a release ———
-export function ReleaseForm({ release, onClose, defaults }: { release?: Release; onClose: () => void; defaults?: Partial<Release> }) {
+export function ReleaseForm({ release, onClose, defaults, stay }: { release?: Release; onClose: () => void; defaults?: Partial<Release>; /** Don't open the new release's page once it's added. */ stay?: boolean }) {
   const st = useStore();
   const nav = useNavigate();
   const init = release ?? { title: '', type: 'Album', artist_credit: '', date: '', year: null, label: '', artwork_url: '', ...defaults };
@@ -335,7 +343,7 @@ export function ReleaseForm({ release, onClose, defaults }: { release?: Release;
       prod.split(',').map((s) => s.trim()).filter(Boolean).forEach((n, i) => st.creditArtist(st.ensureArtist(n, { is_producer: true }).artist.id, { release_id: r.id }, 'exec_producer', i));
     }
     onClose();
-    if (!release) nav(`/release/${r.id}`);
+    if (!release && !stay) nav(`/release/${r.id}`);
   }
   return (
     <Modal title={release ? 'Edit release' : 'Add a release'} onClose={onClose}>
@@ -504,7 +512,7 @@ function PasteTracklist({ onUse, saving, drop = [] }: { onUse: (t: SourceTrack[]
 }
 
 /** Pick the tracklist source: each linked source is fetched and shown with its track count first. */
-function TracklistChooser({ release, hasTracks, onClose, onAppleSearch }: { release: Release; hasTracks: boolean; onClose: () => void; onAppleSearch: () => void }) {
+export function TracklistChooser({ release, hasTracks, onClose, onAppleSearch }: { release: Release; hasTracks: boolean; onClose: () => void; onAppleSearch?: () => void }) {
   const st = useStore();
   const sources = useMemo(() => tracklistSources(release), [release]);
   const [got, setGot] = useState<Record<string, SourceTrack[] | string>>({});
@@ -536,7 +544,7 @@ function TracklistChooser({ release, hasTracks, onClose, onAppleSearch }: { rele
           {Array.isArray(v) && <div className="small muted" style={{ marginTop: 6 }}>{v.slice(0, 6).map((t) => t.title).join(' · ')}{v.length > 6 ? ' …' : ''}</div>}
         </div>); })}
       <PasteTracklist onUse={(tracks) => use('Pasted', tracks)} saving={saving === 'Pasted'} drop={[release.artist_credit ?? '', ...releaseArtists(st.ix, release.id).map((x) => x.name), ...releaseLabels(st.ix, release.id).map((l) => l.name), release.label ?? '']} />
-      {!release.ext.apple_id && <div className="panel" style={{ padding: 12 }}><div className="row" style={{ justifyContent: 'space-between' }}><span><strong>Apple Music</strong> <span className="muted small">not linked yet</span></span><button className="btn sm" onClick={onAppleSearch}>Search Apple Music</button></div></div>}
+      {!release.ext.apple_id && onAppleSearch && <div className="panel" style={{ padding: 12 }}><div className="row" style={{ justifyContent: 'space-between' }}><span><strong>Apple Music</strong> <span className="muted small">not linked yet</span></span><button className="btn sm" onClick={onAppleSearch}>Search Apple Music</button></div></div>}
       {!sources.length && <div className="small muted" style={{ marginTop: 8 }}>No linked sources yet — add a Wikipedia, Deezer or MusicBrainz link with Edit links.</div>}
     </Modal>
   );
@@ -648,45 +656,26 @@ function MatchWizard({ release, artistName, onClose }: { release: Release; artis
   );
 }
 
-/** On an edition: which album it's an edition of, and whether it's folded into it or has its own tile. */
+/** On an edition: which album it's an edition of, and how it's shown. */
 function EditionLink({ release: r }: { release: Release }) {
   const st = useStore(); const { ix, data } = st;
   const o = editionOf(r) ? ix.releases.get(editionOf(r)!) : undefined;
-  const save = (ext: Record<string, unknown>) => st.upsert('releases', [{ ...r, ext: { ...r.ext, ...ext }, updated_at: now() }]);
   if (o) return (
     <div className="edition-note">
-      Edition of <Link to={`/release/${o.id}`}>{o.title}</Link> ·
-      <select className="select" value={editionMode(r)} aria-label="How this edition shows" onChange={(e) => void save({ edition_mode: e.target.value })}>
-        <option value="folded">Folded into it (no tile of its own)</option><option value="separate">Shown separately</option></select>
-      <button className="btn sm ghost" onClick={() => void save({ edition_of: undefined, edition_mode: undefined, edition_checked: now() })}>Unlink</button>
+      Edition of <Link to={`/release/${o.id}`}>{o.title}</Link> · <ShowAs edition={r} original={o} />
+      <button className="btn sm ghost" onClick={() => void st.upsert('releases', [unlinkEdition(r)])}>Unlink</button>
     </div>
   );
+  if (isStanfield(r)) return null;
+  const link = (orig: Release) => st.upsert('releases', [setEditionShow({ ...r, ext: { ...r.ext, edition_of: orig.id } }, orig, 'within')]);
   if (!looksLikeEdition(r)) return null;
   const guess = findOriginal(data.releases, r);
   const same = data.releases.filter((x) => x.id !== r.id && norm(x.artist_credit ?? '') === norm(r.artist_credit ?? '')).sort((a, b) => a.title.localeCompare(b.title));
   return (
     <div className="edition-note">
-      {guess ? <>Looks like an edition of <Link to={`/release/${guess.id}`}>{guess.title}</Link> <button className="btn sm" onClick={() => void save({ edition_of: guess.id, edition_mode: isInstrumental(r) ? 'folded' : 'folded' })}>Link it</button></> : 'An edition of…'}
-      <select className="select" value="" aria-label="Link to an original album" onChange={(e) => { if (e.target.value) void save({ edition_of: e.target.value, edition_mode: 'folded' }); }}>
+      {guess ? <>Looks like an edition of <Link to={`/release/${guess.id}`}>{guess.title}</Link> <button className="btn sm" onClick={() => void link(guess)}>Link it</button></> : 'An edition of…'}
+      <select className="select" value="" aria-label="Link to an original album" onChange={(e) => { const x = ix.releases.get(e.target.value); if (x) void link(x); }}>
         <option value="">{guess ? 'or pick another…' : 'Pick the original album…'}</option>{same.map((x) => <option key={x.id} value={x.id}>{x.title}{x.year ? ` (${x.year})` : ''}</option>)}</select>
     </div>
   );
-}
-
-/** On an original album: the extra songs from each edition folded into it, and a link to every edition. */
-function EditionSongs({ release: r, tracks }: { release: Release; tracks: Track[] }) {
-  const st = useStore(); const { ix, data } = st;
-  const eds = editionsOf(ix, data.releases, r.id);
-  useEffect(() => { if (eds.length) void st.loadReleaseTracks(eds.map((e) => e.id)); }, [eds.map((e) => e.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!eds.length) return null;
-  return <>{eds.map((e) => {
-    const all = ((ix.tracksByRelease.get(e.id) ?? []) as Track[]).slice().sort((a, b) => (a.disc ?? 1) - (b.disc ?? 1) || (a.number ?? 0) - (b.number ?? 0));
-    const extra = extraSongs(all, tracks);
-    return (
-      <div key={e.id}>
-        <h2 className="h-sec"><Link to={`/release/${e.id}`}>{e.title}</Link> <span className="muted">{isInstrumental(e) ? 'instrumental version' : `+${extra.length} song${extra.length === 1 ? '' : 's'}`}{editionMode(e) === 'separate' ? ' · shown separately' : ''}</span></h2>
-        {!isInstrumental(e) && extra.length > 0 && <ol className="tracklist">{extra.map((t) => <li key={t.id}><span className="muted num">{t.number ?? ''}</span><Link to={`/track/${t.id}`}>{t.title}</Link><span className="muted num">{t.duration_ms ? fmtMs(t.duration_ms) : ''}</span></li>)}</ol>}
-      </div>
-    );
-  })}</>;
 }

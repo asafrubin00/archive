@@ -4,6 +4,7 @@ import { SortSelect, usePref, flip } from '../components/controls';
 import { Cover, Credits, QuickRate, ReleaseTile } from '../components/ui';
 import BulkBar from '../components/BulkBar';
 import { PickAllCell, PickRow, PickTile, SelectButton, SelectionProvider } from '../components/Select';
+import { isStanfield } from '../lib/editions';
 import { norm, useStore } from '../lib/store';
 import { now, uid } from '../lib/util';
 
@@ -94,7 +95,7 @@ export default function Charts() {
     return s;
   }), [tags, data.release_labels, ix]);
   const inScope = useMemo(() => data.releases.filter((r) =>
-    (!decade || (r.year && Math.floor(r.year / 10) * 10 === Number(decade))) && (!year || r.year === Number(year)) && (!type || r.type === type)
+    (!decade || (r.year && Math.floor(r.year / 10) * 10 === Number(decade))) && (!year || r.year === Number(year)) && (type ? r.type === type : !isStanfield(r))
     && (!tagSets.length || (match === 'all' ? tagSets.every((s) => s.has(r.id)) : tagSets.some((s) => s.has(r.id))))), [data.releases, decade, year, type, tagSets, match]);
   const rated = useMemo(() => inScope.map((r) => ({ r, a: ix.ann.get(`release:${r.id}`) })).filter((x) => x.a?.rating), [inScope, ix]);
   const [exact, setExact] = useState(false);

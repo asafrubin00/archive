@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { criticScore } from './critics';
 import { adapter } from './db';
+import { plainRich } from './richText';
 import { releaseArtists, trackArtists, type Index } from './store';
 import type { DataSet, Release, Track } from './types';
 
@@ -43,7 +44,7 @@ function releaseRow(ix: Index, r: Release): Record<string, unknown> {
     Date: asDate(r.date), Year: r.year ?? null, Decade: r.year ? `${Math.floor(r.year / 10) * 10}s` : null, Type: r.type, Title: r.title, Artist: r.artist_credit ?? null,
     'Executive Producer': names(releaseArtists(ix, r.id, 'exec_producer')), Label: r.label ?? null, Rating: a?.rating ?? null, Favourite: a?.favorite ? 'Yes' : null,
     Pitchfork: criticScore(ix.scoresByRelease.get(r.id), 'p4k')?.score ?? null, Fantano: criticScore(ix.scoresByRelease.get(r.id), 'drop')?.score ?? null,
-    Review: a?.review ?? null, Notes: a?.notes ?? null, 'Apple Music': r.links.apple ?? null,
+    Review: plainRich(a?.review) || null, Notes: a?.notes ?? null, 'Apple Music': r.links.apple ?? null,
   };
 }
 function trackRow(ix: Index, t: Track): Record<string, unknown> {

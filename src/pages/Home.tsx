@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ArtistTile, Cover, fmtDate, ReleaseTile } from '../components/ui';
+import { plainRich } from '../lib/richText';
 import { useStore } from '../lib/store';
 
 export default function Home() {
@@ -46,7 +47,7 @@ export default function Home() {
           const to = r ? `/release/${r.id}` : a ? `/artist/${a.id}` : t ? `/track/${t.id}` : '#';
           return <Link key={n.id} to={to} className="panel" style={{ textDecoration: 'none' }}>
             <strong>{r?.title ?? a?.name ?? t?.title}</strong>{r && <span className="muted"> · {r.artist_credit}</span>}
-            <p style={{ margin: '6px 0 0', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{n.review || n.notes}</p></Link>;
+            <p style={{ margin: '6px 0 0', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{plainRich(n.review) || n.notes}</p></Link>;
         })}</div></>}
     </div>
   );
