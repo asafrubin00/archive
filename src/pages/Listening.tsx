@@ -36,11 +36,11 @@ export default function Listening() {
         {view === 'artists' && <div style={{ maxWidth: 720 }}>{artists.slice(0, shown).map((a) => (
           <div key={a.id ?? a.name} className="bar-row"><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.id ? <Link to={`/artist/${a.id}`}>{a.name}</Link> : a.name}</span>
             <span><div className="bar" style={{ width: `${(a.plays / artists[0].plays) * 100}%`, borderRadius: '0 4px 4px 0' }} /></span><span className="num" style={{ textAlign: 'right' }}>{a.plays.toLocaleString()}</span></div>))}</div>}
-        {view === 'missing' && <div className="table-wrap"><table className="table">
+        {view === 'missing' && <div className="table-wrap"><table className="table fit plain">
           <thead><tr><th>Album</th><th>Artist</th><th style={{ textAlign: 'right' }}>Plays</th><th>Last played</th><th /></tr></thead>
-          <tbody>{missing.slice(0, shown).map((r) => <tr key={r.id}><td style={{ fontWeight: 600 }}>{r.title}</td><td>{r.artist}</td><td className="num" style={{ textAlign: 'right' }}>{r.plays}</td>
+          <tbody>{missing.slice(0, shown).map((r) => <tr key={r.id}><td className="main" style={{ fontWeight: 600 }}>{r.title}</td><td className="line">{r.artist}</td><td className="num" data-unit={r.plays === 1 ? 'play' : 'plays'} style={{ textAlign: 'right' }}>{r.plays}</td>
             <td className="num muted" style={{ whiteSpace: 'nowrap' }}>{r.last_played ? fmtDate(r.last_played.slice(0, 10)) : ''}</td>
-            <td><div className="row" style={{ gap: 6 }}><button type="button" className="btn sm" title="It’s already here, under another name" aria-label={`Link ${r.title} to an album in your library`} onClick={() => setLinking(r)}>Link to library</button><Link className="btn sm" to={`/find?q=${encodeURIComponent(`${r.artist} ${r.title.replace(/\s-\s(single|ep)$/i, '')}`)}`}>Find &amp; add</Link></div></td></tr>)}</tbody></table></div>}
+            <td className="line"><div className="row" style={{ gap: 6 }}><button type="button" className="btn sm" title="It’s already here, under another name" aria-label={`Link ${r.title} to an album in your library`} onClick={() => setLinking(r)}>Link to library</button><Link className="btn sm" to={`/find?q=${encodeURIComponent(`${r.artist} ${r.title.replace(/\s-\s(single|ep)$/i, '')}`)}`}>Find &amp; add</Link></div></td></tr>)}</tbody></table></div>}
         {list.length > shown && <div style={{ marginTop: 20 }}><button className="btn" onClick={() => setShown(shown + 120)}>Show more ({(list.length - shown).toLocaleString()} left)</button></div>}
       </>}
       {linking && <AppleLinker row={linking} onClose={() => setLinking(null)} />}

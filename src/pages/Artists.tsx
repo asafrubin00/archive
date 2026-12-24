@@ -97,7 +97,7 @@ export default function Artists({ producers }: { producers: boolean }) {
       </div>
       {!rows.length ? <div className="empty">{producers ? 'No producers match. Producers show up when you import your sheet, fill in an executive producer, or get credits from Genius on a release.' : 'No artists match.'}</div> : (
         view === 'table' ? (
-          <div className="table-wrap"><table className="table">
+          <div className="table-wrap"><table className="table fit">
             <thead><tr><th className="thumb" />
               <th onClick={() => sortBy('az')} style={{ cursor: 'pointer' }}>Name{sort === 'az' ? (rev ? ' ↓' : ' ↑') : sort === 'za' ? ' ↓' : ''}</th>
               <th onClick={() => sortBy('recent')} style={{ cursor: 'pointer' }}>{producers ? 'Latest produced' : 'Latest release'}{sort === 'recent' ? (rev ? ' ↑' : ' ↓') : ''}</th>
@@ -106,12 +106,12 @@ export default function Artists({ producers }: { producers: boolean }) {
               {!producers && <th title="Auto: shown if they have a release of their own in your library">Show in Artists</th>}</tr></thead>
             <tbody>{rows.slice(0, shown).map((r) => (
               <tr key={r.a.id}>
-                <td><Link to={`/artist/${r.a.id}`}><Cover src={r.a.image_url} title={r.a.name} size={36} round /></Link></td>
-                <td><Link to={`/artist/${r.a.id}`} style={{ fontWeight: 600 }}>{r.a.name}</Link></td>
-                <td className="small">{r.lastRel ? <><span className="num muted">{r.lastRel.date ? fmtDate(r.lastRel.date) : r.lastRel.year}</span> · <Link to={`/release/${r.lastRel.id}`}>{r.lastRel.title}</Link></> : <span className="muted">—</span>}</td>
-                <td className="num" style={{ textAlign: 'right' }}>{r.count || ''}</td>
-                <td className="num small">{r.avg ? <>{r.avg.toFixed(1)} ★ <span className="muted">({r.rated})</span></> : <span className="muted">—</span>}</td>
-                {!producers && <td><select className="select" style={{ padding: '3px 6px' }} value={(r.a.ext.show_in_artists as string) ?? ''} onChange={(e) => void setShow(r.a, e.target.value)} aria-label={`Show ${r.a.name} in Artists`}>
+                <td className="thumb"><Link to={`/artist/${r.a.id}`}><Cover src={r.a.image_url} title={r.a.name} size={36} round /></Link></td>
+                <td className="main"><Link to={`/artist/${r.a.id}`} style={{ fontWeight: 600 }}>{r.a.name}</Link></td>
+                <td className="small line">{r.lastRel ? <><span className="num muted">{r.lastRel.date ? fmtDate(r.lastRel.date) : r.lastRel.year}</span> · <Link to={`/release/${r.lastRel.id}`}>{r.lastRel.title}</Link></> : <span className="muted">—</span>}</td>
+                <td className="num" data-unit={producers ? 'produced' : r.count === 1 ? 'release' : 'releases'} style={{ textAlign: 'right' }}>{r.count || ''}</td>
+                <td className={`num small${r.avg ? '' : ' hide-s'}`}>{r.avg ? <>{r.avg.toFixed(1)} ★ <span className="muted">({r.rated})</span></> : <span className="muted">—</span>}</td>
+                {!producers && <td className="hide-s"><select className="select" style={{ padding: '3px 6px' }} value={(r.a.ext.show_in_artists as string) ?? ''} onChange={(e) => void setShow(r.a, e.target.value)} aria-label={`Show ${r.a.name} in Artists`}>
                   <option value="">Auto ({(ix.creditsByArtist.get(r.a.id) ?? []).some((c) => c.role === 'primary' && c.release_id) ? 'shown' : 'hidden'})</option><option value="always">Always</option><option value="never">Never</option></select></td>}
               </tr>))}</tbody>
           </table></div>

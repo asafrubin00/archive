@@ -36,15 +36,15 @@ export default function Concerts() {
         <div style={{ alignSelf: 'end' }}><button className="btn primary">Add concert</button></div>
       </form>
       {!rows.length ? <div className="empty">No concerts yet.</div> : (
-        <div className="table-wrap"><table className="table">
+        <div className="table-wrap"><table className="table fit plain">
           <thead><tr><th>Date</th><th>Artist</th><th>Tour</th><th>Venue</th><th>Support</th><th>Rating</th><th>Review</th><th /></tr></thead>
           <tbody>{rows.map((c) => (
             <tr key={c.id}>
               <td className="num" style={{ whiteSpace: 'nowrap' }}>{fmtDate(c.date)}</td>
-              <td style={{ fontWeight: 600 }}>{c.artist_id ? <Link to={`/artist/${c.artist_id}`}>{c.artist_credit}</Link> : c.artist_credit}</td>
-              <td>{c.tour}</td><td className="muted">{[c.venue, c.location].filter(Boolean).join(', ')}</td><td className="muted">{c.support}</td>
+              <td className="main" style={{ fontWeight: 600 }}>{c.artist_id ? <Link to={`/artist/${c.artist_id}`}>{c.artist_credit}</Link> : c.artist_credit}</td>
+              <td className="line">{c.tour}</td><td className="muted line">{[c.venue, c.location].filter(Boolean).join(', ')}</td><td className="muted">{c.support}</td>
               <td><Stars value={c.rating} onChange={(rating) => set(c, { rating })} /></td>
-              <td><input className="input" style={{ width: 220 }} defaultValue={c.review ?? ''} placeholder="How was it?" onBlur={(e) => e.target.value !== (c.review ?? '') && set(c, { review: e.target.value || null })} /></td>
+              <td className="line"><input className="input" style={{ width: 220 }} defaultValue={c.review ?? ''} placeholder="How was it?" onBlur={(e) => e.target.value !== (c.review ?? '') && set(c, { review: e.target.value || null })} /></td>
               <td><button className="btn sm ghost" onClick={() => confirm('Delete this concert?') && remove('concerts', [c.id])}>Delete</button></td>
             </tr>))}</tbody>
         </table></div>

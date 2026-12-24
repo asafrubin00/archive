@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { SortSelect, usePref, flip } from '../components/controls';
-import { Cover, Credits, QuickRate, ReleaseTile } from '../components/ui';
+import { Cover, Credits, fmtDate, QuickRate, ReleaseTile } from '../components/ui';
 import BulkBar from '../components/BulkBar';
 import { PickAllCell, PickRow, PickTile, SelectButton, SelectionProvider } from '../components/Select';
 import { isStanfield } from '../lib/editions';
@@ -177,12 +177,12 @@ export default function Charts() {
       </div>
       {!top.length ? <div className="empty">{min ? `Nothing rated ${exact ? 'exactly ' : ''}${min}★${exact ? '' : ' or higher'} here yet.` : 'Nothing matches these filters.'}</div>
         : view === 'list' ? (
-          <div className="table-wrap"><table className="table">
+          <div className="table-wrap"><table className="table fit">
             <thead><tr><PickAllCell order={topItems} /><th style={{ width: 36 }}>#</th><th className="thumb" /><th>Title</th><th>Artist</th><th>Type</th><th>Date</th><th>Rating</th></tr></thead>
             <tbody>{top.slice(0, shown).map((r, i) => (
-              <PickRow key={r.id} item={topItems[i]} order={topItems}><td className="num muted">{i + 1}</td><td><Link to={`/release/${r.id}`}><Cover src={r.artwork_url} title={r.title} size={36} /></Link></td>
-                <td><Link to={`/release/${r.id}`} style={{ fontWeight: 600 }}>{r.title}</Link></td><td><Credits release={r} /></td><td className="muted">{r.type}</td>
-                <td className="num muted" style={{ whiteSpace: 'nowrap' }}>{r.date ?? r.year ?? ''}</td><td><QuickRate type="release" id={r.id} /></td></PickRow>))}</tbody>
+              <PickRow key={r.id} item={topItems[i]} order={topItems}><td className="num muted rank">{i + 1}</td><td className="thumb"><Link to={`/release/${r.id}`}><Cover src={r.artwork_url} title={r.title} size={36} /></Link></td>
+                <td className="main"><Link to={`/release/${r.id}`} style={{ fontWeight: 600 }}>{r.title}</Link></td><td className="line"><Credits release={r} /></td><td className="muted">{r.type}</td>
+                <td className="num muted" style={{ whiteSpace: 'nowrap' }}>{r.date ? fmtDate(r.date) : r.year ?? ''}</td><td className="end"><QuickRate type="release" id={r.id} /></td></PickRow>))}</tbody>
           </table></div>
         ) : <div className="grid tight">{top.slice(0, shown).map((r, i) => <PickTile key={r.id} item={topItems[i]} order={topItems}><ReleaseTile r={r} /></PickTile>)}</div>}
       {top.length > shown && <div style={{ textAlign: 'center', marginTop: 20 }}><button className="btn" onClick={() => setShown((s) => s + SHOW * 2)}>Show more ({(top.length - shown).toLocaleString()} left)</button></div>}
