@@ -1,5 +1,5 @@
 import { norm } from '../src/lib/util.js';
-import { isMusic, readQuery, sectionOf, typeOf, type Manual, type Section } from '../src/lib/quickText.js';
+import { alike, isMusic, readQuery, sectionOf, typeOf, type Manual, type Section } from '../src/lib/quickText.js';
 import { callSource, type Env } from './ext.js';
 
 /*
@@ -203,7 +203,7 @@ export async function search(raw: string, db: Db, env: Env, url?: string): Promi
   let ranked = await look(q);
   // "Kurupt & Hus KingPin - Caviar Kings": the sites may only know it under the first name
   const first = splitNames(q.by)[0];
-  if (!ranked.length && first && norm(first) !== norm(q.by)) ranked = await look({ ...q, text: `${first} ${q.title}`, by: first });
+  if (!ranked.length && first && norm(first) !== norm(q.by)) ranked = (await look({ ...q, text: `${first} ${q.title}`, by: first })).filter((x) => alike(x.h.title, q.title));
   const count = new Map<string, number>(); const top: Raw[] = [];
   for (const { h } of ranked) {
     const t = h.section === 'music' && !['Artist', 'Song'].includes(h.type) ? 'album' : h.type; const n = count.get(t) ?? 0;

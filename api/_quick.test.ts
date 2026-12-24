@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fit, pattern, readQuery, sectionOf } from './_quick';
 import { quick } from './quick';
-import { guess } from '../src/lib/quickText';
+import { alike, guess } from '../src/lib/quickText';
 
 const OWNER = 'owner-1', CODE = `arc_${'x'.repeat(43)}`;
 const ENV = { SUPABASE_URL: 'https://sb.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_x', TMDB_TOKEN: 'k' };
@@ -81,6 +81,7 @@ describe('reading what was highlighted', () => {
     expect(guess('Mission: Impossible - Fallout (2018)', 'https://letterboxd.com/x')).toEqual({ type: 'Movie', title: 'Mission: Impossible - Fallout', by: '', producer: '', year: '2018' });
     expect(guess('Dune by Frank Herbert', 'https://www.goodreads.com/x')).toMatchObject({ type: 'Book', title: 'Dune', by: 'Frank Herbert' });
   });
+  it('tells a near miss from the thing itself', () => { expect(alike('Kingpins Theory', 'Caviar Kings')).toBe(false); expect(alike('Illmatic XX', 'illmatic')).toBe(true); expect(alike('', 'x')).toBe(false); });
   it('keeps titles that are a year', () => { expect(readQuery('1984').text).toBe('1984'); });
   it('knows what some sites are about', () => { expect(sectionOf('https://letterboxd.com/film/heat/')).toBe('movie'); expect(sectionOf('https://www.albumoftheyear.org/x')).toBe('music'); expect(sectionOf('https://www.ft.com')).toBeUndefined(); expect(sectionOf('nonsense')).toBeUndefined(); });
   it('makes patterns the database can take', () => { expect(pattern('Beyoncé')).toBe('beyonc*'); expect(pattern('a,b(c)"')).toBe('a*b*c*'); expect(pattern('君の名は')).toBeNull(); });
