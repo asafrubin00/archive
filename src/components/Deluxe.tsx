@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { baseTitle, editionOf, editionShow, editionsOf, extraSongs, isInstrumental, isStanfield, looksLikeEdition, setEditionShow, unlinkEdition, type EditionShow } from '../lib/editions';
+import { baseTitle, editionOf, editionShow, editionsOf, extraSongs, isEditionTitle, isInstrumental, isStanfield, looksLikeEdition, setEditionShow, unlinkEdition, type EditionShow } from '../lib/editions';
 import { player } from '../lib/player';
 import { appleCatalogueMatches, appleSearchAlbums, artistMatch, type AppleAlbum } from '../lib/sources';
 import { norm, releaseArtists, useStore } from '../lib/store';
@@ -68,17 +68,14 @@ function DeluxePanel({ edition: e, original, tracks }: { edition: Release; origi
 export function DeluxeAdder({ original: o, artistName, onClose }: { original: Release; artistName: string; onClose: () => void }) {
   const st = useStore(); const { ix, data, say } = st;
   const [show, setShow] = useState<EditionShow>('within');
-  const [hits, setHits] = useState<AppleAlbum[] | null>(null);
+  const [hits, setHits] = useState<AppleAlbum[]>([]); const [searching, setSearching] = useState(true);
   const [busy, setBusy] = useState(false); const [byHand, setByHand] = useState(false); const [q, setQ] = useState('');
 
   useEffect(() => {
     let live = true;
-    void Promise.allSettled([appleCatalogueMatches(o.title, artistName), appleSearchAlbums(`${artistName} ${o.title} deluxe`, 20), appleCatalogueMatches(o.title, artistName, 'US')]).then((rs) => {
-      if (!live) return;
-      const all = rs.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-      const base = baseTitle(o.title);
-      setHits(all.filter((x, i) => all.findIndex((y) => y.id === x.id) === i && x.id !== o.ext.apple_id && artistMatch(x.artist, artistName) && baseTitle(x.title) === base && norm(x.title) !== norm(o.title)));
-    });
+    // Each search is shown as it comes back: Apple only allows them a few seconds apart
+    const add = (xs: AppleAlbum[]) => { if (live) setHits((have) => { const all = have ?? []; return [...all, ...xs.filter((x, i) => xs.findIndex((y) => y.id === x.id) === i && !all.some((y) => y.id === x.id) && x.id !== o.ext.apple_id && artistMatch(x.artist, artistName) && isEditionTitle(x.title, o.title))]; }); };
+    void Promise.allSettled([appleCatalogueMatches(o.title, artistName).then(add), appleSearchAlbums(`${artistName} ${o.title} deluxe`, 20).then(add), appleCatalogueMatches(o.title, artistName, 'US').then(add)]).then(() => live && setSearching(false));
     return () => { live = false; };
   }, [o.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -112,9 +109,11 @@ export function DeluxeAdder({ original: o, artistName, onClose }: { original: Re
       <div className="label">Show it</div>
       <div className="seg" role="group" aria-label="Show it" style={{ marginBottom: 18 }}>{([['within', 'Within this page'], ['deluxe', 'In the Deluxe category'], ['own', `As its own release`]] as [EditionShow, string][]).map(([v, t]) => <button type="button" key={v} className={show === v ? 'on' : ''} onClick={() => setShow(v)}>{t}</button>)}</div>
       <div className="label">Found on Apple Music</div>
-      {!hits ? <div className="small muted">Searching…</div> : !hits.length ? <div className="small muted">No deluxe edition found there.</div> : hits.map((h) => (
+      {!hits.length && !searching && <div className="small muted">No deluxe edition found there.</div>}
+      {hits.map((h) => (
         <button type="button" key={h.id} className="dd-item btn ghost deluxe-hit" disabled={busy} onClick={() => void add(h)}><Cover src={h.artwork} title={h.title} size={44} />
           <span><strong>{h.title}</strong><div className="small muted">{[h.artist, h.date && fmtDate(h.date), h.tracks && `${h.tracks} songs`].filter(Boolean).join(' · ')}</div></span></button>))}
+      {searching && <div className="small muted">{hits.length ? 'Still looking…' : 'Searching…'}</div>}
       <div className="label" style={{ marginTop: 18 }}>Already in your library</div>
       <input className="input" style={{ width: '100%', marginBottom: 6 }} placeholder={`Search ${artistName}'s releases`} aria-label="Search your library" value={q} onChange={(e) => setQ(e.target.value)} />
       {mine.map((r) => <button type="button" key={r.id} className="dd-item btn ghost deluxe-hit" disabled={busy} onClick={() => void pick(r)}><Cover src={r.artwork_url} title={r.title} size={44} />
