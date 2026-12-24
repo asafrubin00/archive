@@ -12,6 +12,7 @@ import { player, usePlayer } from '../lib/player';
 import TypeSelect from '../components/TypeSelect';
 import { CriticLines } from '../components/Critics';
 import { LinkedAlbums } from '../components/AppleLinker';
+import { FromApple } from '../components/FromApple';
 import { playsOf, useApple, useAppleSongs } from '../lib/apple';
 import { isAuto, type Src } from '../lib/critics';
 import { autoSplit, parseArtistCredit, splitNames } from '../lib/importSheet';
@@ -38,7 +39,7 @@ function ReleaseView({ id }: { id: string }) {
   const [editLinks, setEditLinks] = useState(false);
   const [editing, setEditing] = useState(false);
   const [matching, setMatching] = useState(false);
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState(false); const [fromApple, setFromApple] = useState(false);
   const [editTracks, setEditTracks] = useState(false);
   const [pickingArt, setPickingArt] = useState<string | null>(null); // whose cover: this album's, or the deluxe one you've flicked to
   const [details, setDetails] = useState(false);
@@ -181,6 +182,7 @@ function ReleaseView({ id }: { id: string }) {
         <button className="btn primary" disabled={!!busy} onClick={quickLink}>Find links &amp; artwork</button>
         <button className="btn" disabled={!!busy} onClick={() => setMatching(true)}>Match by hand</button>
         <button className="btn" disabled={!!busy} onClick={() => setChoosing(true)} title="Choose where the tracklist comes from">{tracks.length ? 'Replace tracklist' : 'Get tracklist'}</button>
+        <button className="btn" disabled={!!busy} onClick={() => setFromApple(true)} title="Cover, songs and date from your own Music library">Get from Apple Music</button>
         {r.links.wikipedia && <button className="btn" disabled={!!busy} onClick={useWikiCover} title="The cover shown on the album’s Wikipedia page">Use Wikipedia cover</button>}
         <button className="btn" disabled={!!busy || !tracks.length} onClick={fetchProducers} title="Looks up each song on Genius">Get producer credits</button>
         {!relLabels.length && <button className="btn" disabled={!!busy || !(r.ext.deezer_id || r.ext.mbid || r.ext.apple_id)} onClick={findLabels} title="From Deezer, MusicBrainz or Apple Music">Find labels</button>}
@@ -268,6 +270,7 @@ function ReleaseView({ id }: { id: string }) {
         onSet={async (u) => { await upsert('releases', [{ ...x, artwork_url: u, ext: { ...x.ext, art_manual: u ? now() : undefined }, updated_at: now() }]); say(u ? 'Cover updated' : 'Cover removed'); }} />; })()}
       {addingDeluxe && <DeluxeAdder original={r} artistName={artistName} onClose={() => setAddingDeluxe(false)} />}
       {choosing && <TracklistChooser release={r} hasTracks={tracks.length > 0} onClose={() => setChoosing(false)} onAppleSearch={() => { setChoosing(false); void fetchTracks(); }} />}
+      {fromApple && <FromApple release={r} trackCount={tracks.length} onClose={() => setFromApple(false)} />}
       {matching && <MatchWizard release={r} artistName={artistName} onClose={() => setMatching(false)} />}
       <BulkBar />
     </div>

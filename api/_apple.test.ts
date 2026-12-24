@@ -2,6 +2,7 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { matchLibrary, readAlbums, type AppleAlbumIn } from './_apple';
 import { apple } from './apple';
+import { albumKey, describe as show } from './_appleLibrary';
 
 const REL = (id: string, title: string, artist_credit: string, type = 'Album') => ({ id, title, artist_credit, type });
 const rels = [REL('a', 'Night Shift', 'Test Rapper'), REL('d', 'Night Shift (Deluxe)', 'Test Rapper', 'Deluxe'), REL('o', 'Night Shift', 'Other Person'), REL('s', 'Night Shift', 'Test Rapper', 'Stanfield'), REL('c', 'Pair Up', 'Test Rapper & Other Person', 'Collaboration')];
@@ -50,13 +51,22 @@ describe('sending it', () => {
     expect([run('Tall Hats 4', 'Test Rapper'), run('Slow Language 2', 'Slow Life'), run('Testing', 'Someone')]).toEqual(['h4', 'n', null]);
   });
   const ENV = { SUPABASE_URL: 'https://sb.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_x' }, CODE = `Bearer arc_${'x'.repeat(43)}`;
-  type Row = Record<string, unknown>; let saved: Row[]; let calls: string[]; let scope: string;
+  type Row = Record<string, unknown>; let saved: Row[]; let calls: string[]; let scope: string; let files: Record<string, Buffer>; let linked: unknown;
   const send = (al: unknown, q = '', auth = CODE) => apple('POST', new URLSearchParams(q), { gz: gzipSync(JSON.stringify(al)).toString('base64') }, auth, ENV);
   const lib = (n: number) => [{ t: 'Night Shift', a: 'Test Rapper', s: Array.from({ length: n }, (_, i) => [`Song ${i}`, 1, 0, 0]) }];
   beforeEach(() => {
-    saved = []; calls = []; scope = 'apple';
+    saved = []; calls = []; scope = 'apple'; files = {}; linked = null;
     vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
       const u = new URL(input), t = u.pathname.split('/').pop()!, method = init.method ?? 'GET';
+      if (u.pathname.startsWith('/auth/')) return Response.json({ id: 'me' });
+      if (u.pathname.startsWith('/storage/')) {
+        expect(new Headers(init.headers).get('apikey')).toBe('sb_secret_x');
+        if (u.pathname.includes('/list/')) return Response.json(JSON.parse(String(init.body)).offset ? [] : Object.keys(files).filter((f) => f.startsWith('me/covers/')).map((f) => ({ name: f.slice(10), id: f })));
+        const f = u.pathname.split('/object/apple/')[1];
+        if (method === 'POST') { files[f] = Buffer.from(init.body as unknown as Uint8Array); return Response.json({}); }
+        return files[f] ? new Response(new Uint8Array(files[f])) : Response.json({}, { status: 400 });
+      }
+      if (t === 'releases' && u.searchParams.get('id')) return Response.json(rels.filter((r) => `eq.${r.id}` === u.searchParams.get('id')).map((r) => ({ ...r, linked })));
       if (t === 'quick_codes') return Response.json(u.searchParams.get('scope') === `eq.${scope}` ? [{ owner: 'me' }] : []);
       if (method !== 'GET') calls.push(`${method} ${t}`);
       if (method === 'POST') { for (const r of JSON.parse(String(init.body)) as Row[]) { expect(r.owner).toBe('me'); saved = [...saved.filter((x) => x.id !== r.id), r]; } return new Response(null, { status: 201 }); }
@@ -77,5 +87,24 @@ describe('sending it', () => {
   });
   it('needs a code made for this, and a readable library', async () => {
     expect((await apple('POST', new URLSearchParams(), { gz: 'nope' }, CODE, ENV)).status).toBe(400); scope = 'quick'; expect((await send(lib(1))).status).toBe(401); expect(calls).toEqual([]);
+  });
+  const JPG = Buffer.from([0xff, 0xd8, 1, 2]);
+  const read = async (q: Record<string, string>, auth = 'Bearer signed-in') => { const r = await apple('GET', new URLSearchParams(q), null, auth, ENV); return { status: r.status, ...(r.json as { albums?: { title: string; cover: boolean }[]; image?: string }) }; };
+  it('keeps the library and its covers, and gives an album back to you but not to a code', async () => {
+    const al = [...lib(3), { t: 'Somewhere $lse', a: 'Test Rapper', s: [['Q', 1, 0, 0]] }];
+    const r = await send(al); expect(r.json).toMatchObject({ details: true, want: [[0, albumKey(al[0])], [1, albumKey(al[1])]] });
+    const covers = async (x: unknown) => (await apple('POST', new URLSearchParams(), { covers: x }, CODE, ENV)).json;
+    expect(await covers([[albumKey(al[0]), JPG.toString('base64')], ['../../up', JPG.toString('base64')], [albumKey(al[1]), Buffer.from('<svg>').toString('base64')]])).toEqual({ saved: 1 });
+    expect((await send(al)).json).toMatchObject({ want: [[1, albumKey(al[1])]] });
+    expect((await read({ release: 'a' })).albums).toMatchObject([{ title: 'Night Shift', cover: true }]);
+    expect((await read({ release: 'c' })).albums).toEqual([]); linked = [{ a: 'Test Rapper', t: 'Somewhere $lse' }]; expect((await read({ release: 'c' })).albums).toMatchObject([{ title: 'Somewhere $lse', cover: false }]);
+    expect((await read({ q: 'rapper somewhere sl' })).albums).toHaveLength(1);
+    expect((await read({ cover: albumKey(al[0]) })).image).toBe(`data:image/jpeg;base64,${JPG.toString('base64')}`); expect((await read({ cover: '../library' })).status).toBe(404);
+    expect((await read({ release: 'a' }, CODE)).status).toBe(401);
+  });
+  it('puts songs in order, drops doubles, and copes with files that have no numbers', () => {
+    const [al, own] = readAlbums([{ t: 'Two Discs', a: 'Test', d: '2020-05-01', x: 1, s: [['B1', 0, 0, 0, 2, 1, 1000, ''], ['A2', 0, 0, 0, 1, 2, 2000, 'Guest'], ['A1', 0, 0, 0, 1, 1, 0, ''], ['A1', 3, 0, 0, 1, 1, 0, '']] }, { t: 'Mine', a: 'Test', d: '2004-01-01', s: [['One', 0, 0, 0], ['Two', 0, 0, 0]] }]);
+    expect(show(al, false)).toMatchObject({ date: '2020-05-01', year: 2020, partial: true, tracks: [{ disc: 1, number: 1, title: 'A1', ms: null }, { number: 2, title: 'A2', artist: 'Guest', ms: 2000 }, { disc: 2, number: 1, title: 'B1' }] });
+    expect(show(own, true)).toMatchObject({ date: null, year: 2004, partial: false, tracks: [{ number: 1, title: 'One' }, { number: 2, title: 'Two' }] });
   });
 });

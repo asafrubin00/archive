@@ -5,9 +5,10 @@ import { norm } from '../src/lib/util.js';
  * Lines up an Apple Music library with the releases and songs in the Archive. Works out numbers only: it never
  * changes a release, a rating or anything else of yours.
  */
-/** [title, plays, favourite 0/1, last played (seconds since 1970, 0 = never)] */
-export type AppleSong = [string, number, number, number];
-export interface AppleAlbumIn { t: string; a: string; s: AppleSong[] }
+/** [title, plays, favourite 0/1, last played (seconds since 1970, 0 = never), disc, number, length in ms, artist if not the album's] */
+export type AppleSong = [string, number, number, number, number?, number?, number?, string?];
+/** d: release date (or just the year) · x: not all of the album is in your library */
+export interface AppleAlbumIn { t: string; a: string; s: AppleSong[]; d?: string; x?: 1 }
 export interface Rel { id: string; title: string; type: string; artist_credit?: string | null; /** albums in the Music app you've said are this release */ linked?: AppleAlbumName[] | null }
 export interface Trk { id: string; release_id?: string | null; title: string }
 export interface Row { id: string; release_id: string | null; title: string; artist: string; plays: number; songs: number; loved: number; last_played: string | null; tracks: Record<string, [number, number, number]> }
@@ -29,13 +30,17 @@ const group = <T,>(rows: T[], keys: (r: T) => string[]) => { const m = new Map<s
 export function readAlbums(x: unknown): AppleAlbumIn[] {
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
   if (!Array.isArray(x)) throw new Error('Expected a list of albums');
-  return x.map((a: { t?: unknown; a?: unknown; s?: unknown }) => {
+  return x.map((a: { t?: unknown; a?: unknown; s?: unknown; d?: unknown; x?: unknown }) => {
     if (typeof a?.t !== 'string' || typeof a.a !== 'string' || !Array.isArray(a.s)) throw new Error('An album is missing its title, artist or songs');
-    return { t: a.t.slice(0, 500), a: a.a.slice(0, 500), s: a.s.map((s: unknown[]): AppleSong => [String(s?.[0] ?? '').slice(0, 500), n(s?.[1]), s?.[2] ? 1 : 0, n(s?.[3])]) };
+    return { t: a.t.slice(0, 500), a: a.a.slice(0, 500), s: a.s.map((s: unknown[]): AppleSong => [String(s?.[0] ?? '').slice(0, 500), n(s?.[1]), s?.[2] ? 1 : 0, n(s?.[3]), n(s?.[4]), n(s?.[5]), n(s?.[6]), String(s?.[7] ?? '').slice(0, 500)]),
+      ...(/^\d{4}(-\d\d-\d\d)?$/.test(String(a.d ?? '')) ? { d: String(a.d) } : {}), ...(a.x ? { x: 1 as const } : {}) };
   });
 }
 
-export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Trk[], aliases: { name: string; aliases: string[] }[] = [], guessed?: string[]): Row[] {
+/** The albums in a library that could be this release, by name alone. */
+export const namedLike = (r: Rel) => (al: AppleAlbumIn) => artistMatch(al.a, r.artist_credit ?? '') && titleScore(al.t, r.title) >= 0.85;
+
+export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Trk[], aliases: { name: string; aliases: string[] }[] = [], guessed?: string[], homes?: (string | null)[]): Row[] {
   const rels = releases.filter((r) => !/stanfield/i.test(r.type));
   const byTitle = group(rels, (r) => [squash(r.title)]);
   const byArtist = group(rels, (r) => creditNames(r.artist_credit ?? ''));
@@ -84,6 +89,7 @@ export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Tr
     if (!rel) rel = best([...new Set(creditNames(artist).flatMap((n) => byArtist.get(n) ?? []))].filter((r) => titleScore(al.t, r.title) >= 0.85));
     rel ??= (own.get(squash(al.t)) ?? []).find((r) => artistMatch(artist, r.artist_credit ?? ''));
     if (!rel && (rel = bySongs(al, artist) ?? byName(al))) guessed?.push(`${al.a}: ${al.t} = ${rel.artist_credit}: ${rel.title}`);
+    homes?.push(rel?.id ?? null);
     if (rel) {
       const mine = new Map((tracksOf.get(rel.id) ?? []).map((t) => [squash(t.title), t.id]));
       const r = row(rel.id, rel.id, rel.title, rel.artist_credit ?? al.a);
