@@ -8,7 +8,7 @@ import { fetchMembers, groupMembers, groupsOf, linkMembers, years } from '../lib
 import PeopleInput from '../components/PeopleInput';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AddToList, OldNotes, PageKicker, Cover, fmtDate, LinkIcons, LinksEditor, Modal, MoreMenu, ReleaseTile } from '../components/ui';
+import { AddToList, OldNotes, PageKicker, Cover, fmtDate, LinkIcons, LinksEditor, Modal, MoreMenu, Popover, ReleaseTile } from '../components/ui';
 import { autoLinkArtist } from '../lib/enrich';
 import { parseArtistCredit } from '../lib/importSheet';
 import { appleArtistAlbums, appleSearchArtists, mbArtistGroups, mbSearchArtists, type AppleAlbum, type MBGroup } from '../lib/sources';
@@ -49,6 +49,24 @@ function GridSection({ name, count, add, children }: { name: string; count?: num
 /** The + beside a heading: adds something to that section. */
 const Plus = ({ name, onClick }: { name: string; onClick: () => void }) => <button type="button" className="sec-add" title={`Add to ${name}`} aria-label={`Add to ${name}`} onClick={onClick}>+</button>;
 
+/** Which headings to show. Everything is ticked until you say otherwise. */
+function TypePicker({ names, hidden, onChange }: { names: { id: string; name: string; n?: number }[]; hidden: string[]; onChange: (hidden: string[]) => void }) {
+  const on = names.filter((x) => !hidden.includes(x.id));
+  const label = on.length === names.length ? 'All types' : !on.length ? 'No types' : on.length <= 2 ? on.map((x) => x.name).join(', ') : `${on.length} of ${names.length} types`;
+  return (
+    <Popover label={label} on={on.length < names.length}>
+      <div role="group" aria-label="Types to show">
+        {names.map((x) => (
+          <div key={x.id} className="type-row">
+            <label className="dd-item"><input type="checkbox" checked={!hidden.includes(x.id)} onChange={() => onChange(hidden.includes(x.id) ? hidden.filter((h) => h !== x.id) : [...hidden, x.id])} /><span>{x.name}</span>{x.n !== undefined && <span className="small muted num">{x.n}</span>}</label>
+            <button type="button" className="btn sm ghost" aria-label={`Only ${x.name}`} onClick={() => onChange(names.filter((y) => y.id !== x.id).map((y) => y.id))}>Only</button>
+          </div>))}
+      </div>
+      <button type="button" className="btn sm" style={{ margin: 6 }} disabled={on.length === names.length} onClick={() => onChange([])}>Show all</button>
+    </Popover>
+  );
+}
+
 /** Keyed by artist, so Details, Deluxe view and any reordering start fresh on each artist. */
 export default function ArtistPage() { const { id } = useParams(); return <ArtistView key={id} id={id!} />; }
 
@@ -76,6 +94,7 @@ function ArtistView({ id }: { id: string }) {
   const [details, setDetails] = useState(false);
   const [deluxe, setDeluxe] = usePageState('deluxe', false);
   const [order, setOrder] = usePageState<string[] | null>('order', null); // back to the usual order next time you open the page
+  const [hidden, setHidden] = usePageState<string[]>('hiddenTypes', []); // every artist starts with everything showing
   const drag = useSectionDrag();
   const [photo, setPhoto] = useState(false);
   const [grouped, setGrouped] = usePref('artist.grouped', true);
@@ -155,7 +174,8 @@ function ArtistView({ id }: { id: string }) {
   const typeFor = (sec: string) => COVERS.find(([n]) => n === sec)?.[1][0] ?? ({ Singles: LISTS.singles, Leaks: LISTS.leaks, 'Deluxe editions': 'Deluxe', 'All releases': 'Album' } as Record<string, string>)[sec] ?? sec;
   const usualIds = there.map((s) => s.id);
   const ids = arrange(usualIds, order);
-  const sections = ids.map((x) => there.find((s) => s.id === x)!);
+  const everySection = ids.map((x) => there.find((s) => s.id === x)!);
+  const sections = grouped ? everySection.filter((s) => !hidden.includes(s.id)) : everySection;
   const moved = ids.join('|') !== usualIds.join('|');
   const pickAll: Item[] = sections.flatMap((s) => [...(s.covers ?? []).map((r) => ({ type: 'release' as const, id: r.id })), ...(s.list?.rows ?? []).map(rowItem)])
     .filter((x, i, arr) => arr.findIndex((y) => y.type === x.type && y.id === x.id) === i);
@@ -210,6 +230,8 @@ function ArtistView({ id }: { id: string }) {
         <button className="btn" onClick={() => setDisco(true)}>Import discography</button>
         <button className={`btn${deluxe ? ' on' : ''}`} aria-pressed={deluxe} disabled={!deluxes.length} title={deluxes.length ? 'Show every deluxe edition they have under its own heading' : 'No deluxe editions yet'} onClick={() => setDeluxe(!deluxe)}>Deluxe view</button>
         <button className={`btn${details ? ' on' : ''}`} aria-expanded={details} onClick={() => setDetails(!details)}>Details</button>
+        {there.length > 0 && <label className="row group-type"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> Group by type</label>}
+        {grouped && there.length > 1 && <TypePicker names={everySection.map((s) => ({ id: s.id, name: s.name, n: showCounts ? s.covers?.length ?? s.list?.rows.length : undefined }))} hidden={hidden.filter((h) => there.some((s) => s.id === h))} onChange={setHidden} />}
         {details && <MoreMenu>
         <button className="btn" disabled={!!busy} onClick={quickLink}>Find links &amp; photo</button>
         <button className="btn" disabled={!discog.some((r) => !r.links.apple)} onClick={() => { linkQueue.add('release', discog.filter((r) => !r.links.apple || !r.artwork_url).map((r) => r.id)); say('Linking releases in the background'); }}>Link all releases</button>
@@ -242,12 +264,12 @@ function ArtistView({ id }: { id: string }) {
           {a.bio && <p style={{ marginTop: 0 }}>{bioOpen || a.bio.length < 420 ? a.bio : `${a.bio.slice(0, 420)}… `}{a.bio.length >= 420 && <button className="btn sm ghost" onClick={() => setBioOpen(!bioOpen)}>{bioOpen ? 'Less' : 'More'}</button>}</p>}
           {discog.length > 0 && <div className="row" style={{ marginTop: 8 }}>
             <SortSelect value={discSort} onChange={(v) => { setDiscSort(v); setDiscRev(false); }} rev={discRev} onRev={setDiscRev} options={[['newest', 'Release date'], ['rating', 'Your rating'], ['title', 'Title A–Z']]} />
-            <label className="row"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> Group by type</label>
             <label className="row"><input type="checkbox" checked={showCounts} onChange={(e) => setShowCounts(e.target.checked)} /> Show counts</label>
           </div>}
           </>}
           {!discog.length && <div className="empty">No releases yet. <br /><button className="btn" onClick={() => setDisco(true)}>Import discography</button></div>}
           {discog.length > 0 && !deluxe && discog.every((r) => r.type === 'Deluxe') && <div className="empty">Only deluxe editions here. <button className="btn" onClick={() => setDeluxe(true)}>Deluxe view</button></div>}
+          {there.length > 0 && !sections.length && <div className="empty">Every type is hidden. <button className="btn" onClick={() => setHidden([])}>Show all</button></div>}
           <div className={sections.length > 1 ? 'artist-body' : undefined}>
             {sections.length > 1 && <SectionNav sections={sections} onOrder={setOrder} onReset={moved ? () => setOrder(null) : undefined} />}
             <div className="artist-secs">{sections.map((s) => { const picks = s.covers?.map((r) => ({ type: 'release' as const, id: r.id })) ?? []; return (

@@ -384,6 +384,11 @@ a.critic-score { text-decoration: underline; text-decoration-thickness: 1px; tex
 .more-pop > .btn, .more-pop > * > .btn { border: 0; background: none; text-align: left; justify-content: flex-start; width: 100%; }
 .more-pop > .btn:hover { background: var(--sunken); }
 .more-pop .select { margin: 4px; }
+.more-pop.tall { max-height: 60vh; overflow-y: auto; }
+.type-row { display: flex; align-items: center; gap: 4px; }
+.type-row .dd-item { flex: 1; cursor: pointer; }
+.type-row .dd-item span:nth-of-type(1) { flex: 1; }
+.group-type { gap: 6px; padding: 0 4px; white-space: nowrap; cursor: pointer; }
 
 /* Tracklist editor as a table */
 .te-table td { padding: 3px 4px; vertical-align: top; }
