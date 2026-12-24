@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applePicture, artistPicture } from '../../api/ext';
 import { arrange, moveBeside } from '../components/Sections';
 import { coversOf, editionShow, hasOwnTile, isDeluxe, isEditionTitle, isStanfield, setEditionShow, unlinkEdition } from './editions';
-import { linkToken, parseRich, plainRich } from './richText';
+import { linkToken, parseRich } from './richText';
 import type { Index } from './store';
 import type { Release } from './types';
 
@@ -14,7 +14,7 @@ const index = (...rs: Release[]) => {
 };
 
 describe('reviews with links', () => {
-  it('leaves an ordinary review exactly as it was', () => { const s = 'Great [live] album (2010).\n\n9/10 @ home'; expect(parseRich(s)).toEqual([{ text: s }]); expect(plainRich(s)).toBe(s); });
+  it('leaves an ordinary review exactly as it was', () => { const s = 'Great [live] album (2010).\n\n9/10 @ home'; expect(parseRich(s)).toEqual([{ text: s }]); });
   it('reads links to pages here and to the web', () => {
     expect(parseRich('With [Kid Cudi](/artist/a1), see https://example.com/x_(y).')).toEqual([{ text: 'With ' }, { text: 'Kid Cudi', href: '/artist/a1' }, { text: ', see ' }, { text: 'https://example.com/x_(y)', href: 'https://example.com/x_(y)' }, { text: '.' }]);
   });

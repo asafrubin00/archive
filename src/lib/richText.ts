@@ -1,11 +1,11 @@
 /*
- * Reviews are saved as plain text. A link inside one is written [name](address), where the address is a web page or
+ * Links in reviews (the rest of the formatting is in noteFormat.ts). A link inside one is written [name](address), where the address is a web page or
  * another page here (/artist/…, /release/…). Older reviews are just text and read exactly as before.
  */
 export type Seg = { text: string; href?: string };
 
 const PLACE = '\\/(?:artist|release|track|label|list|movies|tv|games)\\/[^\\s)]+';
-const TOKEN = new RegExp(`\\[((?:\\\\.|[^\\]\\\\\\n])+)\\]\\((https?:\\/\\/[^\\s)]+|${PLACE})\\)|(https?:\\/\\/[^\\s<>"]+)`, 'g');
+export const TOKEN = new RegExp(`\\[((?:\\\\.|[^\\]\\\\\\n])+)\\]\\((https?:\\/\\/[^\\s)]+|${PLACE})\\)|(https?:\\/\\/[^\\s<>"]+)`, 'g');
 
 export function parseRich(s: string): Seg[] {
   const out: Seg[] = []; let at = 0;
@@ -29,6 +29,4 @@ export function linkToken(label: string, href: string) {
   const safe = href.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20');
   return `[${label.replace(/\s*\n\s*/g, ' ').replace(/([\\\]])/g, '\\$1')}](${safe})`;
 }
-/** The words only, for places that can't show links (Excel, short previews). */
-export const plainRich = (s?: string | null) => (s ? parseRich(s).map((x) => x.text).join('') : '');
 export const isPlace = (href: string) => href.startsWith('/') && !href.startsWith('//');
