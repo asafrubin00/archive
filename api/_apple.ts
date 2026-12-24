@@ -1,4 +1,4 @@
-import { artistMatch, cleanTitle, creditNames, titleScore as scoreTitles } from '../src/lib/match.js';
+import { appleName, artistMatch as sameArtist, cleanTitle, creditNames as namesIn, plainLetters, titleScore as scoreTitles, type AppleAlbumName } from '../src/lib/match.js';
 import { norm } from '../src/lib/util.js';
 
 /*
@@ -8,16 +8,20 @@ import { norm } from '../src/lib/util.js';
 /** [title, plays, favourite 0/1, last played (seconds since 1970, 0 = never)] */
 export type AppleSong = [string, number, number, number];
 export interface AppleAlbumIn { t: string; a: string; s: AppleSong[] }
-export interface Rel { id: string; title: string; type: string; artist_credit?: string | null }
+export interface Rel { id: string; title: string; type: string; artist_credit?: string | null; /** albums in the Music app you've said are this release */ linked?: AppleAlbumName[] | null }
 export interface Trk { id: string; release_id?: string | null; title: string }
 export interface Row { id: string; release_id: string | null; title: string; artist: string; plays: number; songs: number; loved: number; last_played: string | null; tracks: Record<string, [number, number, number]> }
 
 const ROMAN = ['', 'i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
 /** "Hitler Wears Hermes IV" and "Hitler Wears Hermes 4" are the same thing. */
 const digits = (t: string) => t.replace(/(?<=\S\s)(?:i{1,3}|iv|vi{0,3}|ix|x)(?=\s*(?:[([:]|$))/i, (r) => String(ROMAN.indexOf(r.toLowerCase())));
-const titleScore = (x: string, y: string) => scoreTitles(digits(x), digits(y));
+/** Other ways of writing the same title: "$" for S, "&" for and, "Loyal 2 the Game", and an "[EP]" on the end. */
+const plain = (t: string) => digits(plainLetters(t).replace(/\s*\[(?:ep|lp)\]\s*$/i, '').replace(/&/g, ' and ').replace(/(?<!\b(?:pt|part|vol|volume)\.?)(?<=\S)\s+2\s+(?=\p{L})/giu, ' to '));
+const titleScore = (x: string, y: string) => scoreTitles(plain(x), plain(y));
+const creditNames = (s: string) => namesIn(plainLetters(s));
+const artistMatch = (x: string, y: string) => sameArtist(plainLetters(x), plainLetters(y));
 /** A title boiled down for comparing. */
-const squash = (t: string) => norm(digits(cleanTitle(t))).replace(/\s+/g, '').replace(/^the(?=.)/, '') || t.trim().toLowerCase();
+const squash = (t: string) => norm(plain(cleanTitle(t))).replace(/\s+/g, '').replace(/^the(?=.)/, '') || t.trim().toLowerCase();
 const isSingle = (t: string) => /\s-\ssingle$/i.test(t);
 const group = <T,>(rows: T[], keys: (r: T) => string[]) => { const m = new Map<string, T[]>(); for (const r of rows) for (const k of new Set(keys(r))) { const a = m.get(k); if (a) a.push(r); else m.set(k, [r]); } return m; };
 
@@ -36,7 +40,8 @@ export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Tr
   const byTitle = group(rels, (r) => [squash(r.title)]);
   const byArtist = group(rels, (r) => creditNames(r.artist_credit ?? ''));
   const tracksOf = group(tracks, (t) => (t.release_id ? [t.release_id] : []));
-  const alsoKnown = new Map<string, string>(); for (const a of aliases) for (const x of a.aliases) alsoKnown.set(norm(x), a.name);
+  const alsoKnown = new Map<string, string>(); for (const a of aliases) for (const x of a.aliases) alsoKnown.set(norm(plainLetters(x)), a.name);
+  const linked = new Map<string, Rel>(); for (const r of releases) if (Array.isArray(r.linked)) for (const x of r.linked) linked.set(appleName(x), r);
   const songIn = new Map<string, Map<string, { rel: Rel; id: string }>>();
   const songsBy = (artist: string) => {
     let m = songIn.get(artist); if (m) return m;
@@ -74,7 +79,8 @@ export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Tr
   for (const al of albums) {
     const other = creditNames(al.a).map((n) => alsoKnown.get(n)).filter(Boolean);
     const artist = [al.a, ...other].join(' & '); wanted = al.t.replace(/\s-\s(single|ep)$/i, '');
-    let rel = best((byTitle.get(squash(al.t)) ?? []).filter((r) => artistMatch(artist, r.artist_credit ?? '') && titleScore(al.t, r.title) >= 0.85));
+    // What you've linked by hand always wins
+    let rel = linked.get(appleName(al)) ?? best((byTitle.get(squash(al.t)) ?? []).filter((r) => artistMatch(artist, r.artist_credit ?? '') && titleScore(al.t, r.title) >= 0.85));
     if (!rel) rel = best([...new Set(creditNames(artist).flatMap((n) => byArtist.get(n) ?? []))].filter((r) => titleScore(al.t, r.title) >= 0.85));
     rel ??= (own.get(squash(al.t)) ?? []).find((r) => artistMatch(artist, r.artist_credit ?? ''));
     if (!rel && (rel = bySongs(al, artist) ?? byName(al))) guessed?.push(`${al.a}: ${al.t} = ${rel.artist_credit}: ${rel.title}`);

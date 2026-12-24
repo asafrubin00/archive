@@ -11,6 +11,7 @@ import { PickRow, SelectButton, SelectionProvider } from '../components/Select';
 import { player, usePlayer } from '../lib/player';
 import TypeSelect from '../components/TypeSelect';
 import { CriticLines } from '../components/Critics';
+import { LinkedAlbums } from '../components/AppleLinker';
 import { playsOf, useApple, useAppleSongs } from '../lib/apple';
 import { isAuto, type Src } from '../lib/critics';
 import { autoSplit, parseArtistCredit, splitNames } from '../lib/importSheet';
@@ -173,7 +174,7 @@ function ReleaseView({ id }: { id: string }) {
         </div>
       </div>
 
-      {details && <div style={{ margin: '22px 0' }}><LinkBar links={r.links} kind="release" name={r.title} artist={artistName} onEdit={() => setEditLinks(true)}
+      {details && <div style={{ margin: '22px 0' }}><LinkedAlbums release={r} /><LinkBar links={r.links} kind="release" name={r.title} artist={artistName} onEdit={() => setEditLinks(true)}
         extra={<a className="link search" href={fantanoSearch(r.title, artistName)} target="_blank" rel="noreferrer">Fantano</a>} /></div>}
 
       <div className="row" style={{ margin: details ? '0 0 8px' : '22px 0 8px' }}>

@@ -29,6 +29,16 @@ describe('lining up the library', () => {
     expect(run(songs)).toMatchObject({ id: 'v', plays: 7 }); expect(run(['One', 'Two', 'Eight', 'Nine', 'Ten']).release_id).toBeNull();
   });
   it('counts a project of yours only when nothing released has the name', () => { expect(matchLibrary([{ t: 'Fantasy', a: 'Test Rapper', s: [['Q', 2, 0, 0]] }], [REL('f', 'Fantasy', 'Test Rapper', 'Stanfield')], [])[0].id).toBe('f'); });
+  it('reads stylised spellings as the same album', () => {
+    const more = [REL('1', 'RICH $LAVE', 'Young Test'), REL('2', 'Dreams & Fears', 'A$AP Test'), REL('3', 'Loyal 2 the Test', 'Young Test'), REL('4', 'TRIF3CTA', 'Young Test'), REL('5', 'Only Tests', 'Young Test'), REL('6', 'Big Vol. 2 Tests', 'Young Test')];
+    const id = (t: string, a = 'Young Test') => matchLibrary([{ t, a, s: [['Q', 1, 0, 0]] }], more, [])[0].release_id;
+    expect([id('Rich Slave'), id('Dreams and Fears', 'ASAP Test'), id('Loyal to the Test'), id('Trifecta'), id('Only Tests [EP] '), id('Trifecta 3'), id('Big Vol. to Tests')]).toEqual(['1', '2', '3', '4', '5', null, null]);
+  });
+  it('follows a link made by hand, whatever else it could have matched', () => {
+    const more = [...rels, { ...REL('z', 'Something Else', 'Nobody Here'), linked: [{ a: 'Test Rapper', t: 'Night Shift' }] }];
+    const r = matchLibrary([{ t: 'Night Shift', a: 'Test Rapper', s: [['Clocking In', 5, 0, 0]] }, { t: 'Night Shift (Deluxe)', a: 'Test Rapper', s: [['X', 3, 0, 0]] }], more, trks);
+    expect(r.map((x) => [x.id, x.plays])).toEqual([['z', 5], ['d', 3]]);
+  });
   it('refuses the wrong shape', () => { for (const x of [null, {}, [{ t: 1 }], [{ t: 'a', a: 'b' }]]) expect(() => readAlbums(x)).toThrow(); });
 });
 

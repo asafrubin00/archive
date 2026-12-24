@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePref } from '../components/controls';
 import { fmtDate, ReleaseTile } from '../components/ui';
-import { playsByArtist, playsOf, useApple } from '../lib/apple';
+import { AppleLinker } from '../components/AppleLinker';
+import { playsByArtist, playsOf, useApple, type AppleRow } from '../lib/apple';
 import { hasOwnTile } from '../lib/editions';
 import { useStore } from '../lib/store';
 
@@ -14,6 +15,7 @@ export default function Listening() {
   const { rows, of, loaded } = useApple();
   const [view, setView] = usePref<'most' | 'recent' | 'artists' | 'missing'>('listening.view', 'most');
   const [shown, setShown] = useState(60);
+  const [linking, setLinking] = useState<AppleRow | null>(null);
   const albums = useMemo(() => data.releases.filter((r) => hasOwnTile(ix, r)).map((r) => ({ r, ...playsOf(ix, of, r) })).filter((x) => x.plays), [data.releases, ix, of]);
   const most = useMemo(() => [...albums].sort((a, b) => b.plays - a.plays), [albums]);
   const recent = useMemo(() => albums.filter((x) => x.last).sort((a, b) => b.last!.localeCompare(a.last!)), [albums]);
@@ -38,9 +40,10 @@ export default function Listening() {
           <thead><tr><th>Album</th><th>Artist</th><th style={{ textAlign: 'right' }}>Plays</th><th>Last played</th><th /></tr></thead>
           <tbody>{missing.slice(0, shown).map((r) => <tr key={r.id}><td style={{ fontWeight: 600 }}>{r.title}</td><td>{r.artist}</td><td className="num" style={{ textAlign: 'right' }}>{r.plays}</td>
             <td className="num muted" style={{ whiteSpace: 'nowrap' }}>{r.last_played ? fmtDate(r.last_played.slice(0, 10)) : ''}</td>
-            <td><Link className="btn sm" to={`/find?q=${encodeURIComponent(`${r.artist} ${r.title.replace(/\s-\s(single|ep)$/i, '')}`)}`}>Find &amp; add</Link></td></tr>)}</tbody></table></div>}
+            <td><div className="row" style={{ gap: 6 }}><button type="button" className="btn sm" title="It’s already here, under another name" aria-label={`Link ${r.title} to an album in your library`} onClick={() => setLinking(r)}>Link to library</button><Link className="btn sm" to={`/find?q=${encodeURIComponent(`${r.artist} ${r.title.replace(/\s-\s(single|ep)$/i, '')}`)}`}>Find &amp; add</Link></div></td></tr>)}</tbody></table></div>}
         {list.length > shown && <div style={{ marginTop: 20 }}><button className="btn" onClick={() => setShown(shown + 120)}>Show more ({(list.length - shown).toLocaleString()} left)</button></div>}
       </>}
+      {linking && <AppleLinker row={linking} onClose={() => setLinking(null)} />}
     </div>
   );
 }
