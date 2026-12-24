@@ -17,6 +17,12 @@ const FOLD_LIMIT = 5;
 export function baseTitle(t: string) {
   return norm(t.replace(new RegExp(`\\s*[([][^)\\]]*(${EDITION_WORDS})[^)\\]]*[)\\]]`, 'gi'), '').replace(new RegExp(`\\s+[-–:]\\s+[^-–:]*(${EDITION_WORDS}).*$`, 'i'), ''));
 }
+/** Is this title another edition of that album? Copes with "Part 1" against "Pt. 1", a dropped "The", and so on. */
+export function isEditionTitle(title: string, original: string) {
+  const plain = (t: string) => baseTitle(t).replace(/\b(part|pt|volume|vol)\b/g, (w) => (w[0] === 'p' ? 'pt' : 'vol')).replace(/^the /, '');
+  if (norm(title) === norm(original) || !plain(original)) return false;
+  return plain(title) === plain(original);
+}
 export const isInstrumental = (r: Release) => /instrumental/i.test(r.title) || /instrumental/i.test(r.type);
 export const looksLikeEdition = (r: Release) => r.type === 'Deluxe' || EDITION_RE.test(r.title);
 export const editionOf = (r: Release) => (r.ext.edition_of as string | undefined) ?? null;

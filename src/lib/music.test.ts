@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applePicture, artistPicture } from '../../api/ext';
 import { arrange, moveBeside } from '../components/Sections';
-import { coversOf, editionShow, hasOwnTile, isDeluxe, isStanfield, setEditionShow, unlinkEdition } from './editions';
+import { coversOf, editionShow, hasOwnTile, isDeluxe, isEditionTitle, isStanfield, setEditionShow, unlinkEdition } from './editions';
 import { linkToken, parseRich, plainRich } from './richText';
 import type { Index } from './store';
 import type { Release } from './types';
@@ -36,6 +36,12 @@ describe('deluxe editions', () => {
     const inst = { ...rel('i', 'Instrumental', { edition_of: 'o' }) }; const same = rel('s', 'Deluxe', { edition_of: 'o' }, 'o.jpg');
     const ix = index(o, d, inst, same);
     expect(coversOf(ix, o).map((c) => c.id)).toEqual(['o', 'd']); expect(coversOf(ix, d).map((c) => c.id)).toEqual(['d', 'o']);
+  });
+  it('spots a deluxe by its title', () => {
+    const o2 = 'Food & Liquor II: The Great American Rap Album, Part 1';
+    expect(isEditionTitle('Food & Liquor II: The Great American Rap Album Pt. 1 (Deluxe Edition)', o2)).toBe(true);
+    expect(isEditionTitle('Night Bus (Deluxe)', 'Night Bus')).toBe(true);
+    for (const [t, x] of [['Food & Liquor (Deluxe)', o2], ['Night Bus', 'Night Bus'], ['Night Bus 2 (Deluxe)', 'Night Bus']]) expect(isEditionTitle(t, x)).toBe(false);
   });
   it('knows a Stanfield project', () => { expect(['Stanfield', 'Stanfield Version', 'Album'].map((type) => isStanfield({ type }))).toEqual([true, true, false]); });
 });
