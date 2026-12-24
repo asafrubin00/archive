@@ -1,10 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { add, NotFound, search, type Db } from './_quick.js';
+import { add, addManual, Invalid, NotFound, search, type Db } from './_quick.js';
 import type { Env } from './ext.js';
 
 /*
  * GET  /api/quick?q=…&u=…   what matches, across music, books, movies, TV and games
  * POST /api/quick {key}     add one of them
+ * POST /api/quick {type,title,by,producer,year}   add something as typed
  * Who's asking is either your sign-in (the /quick window) or a code from the quick_codes table (the shortcut).
  * A code can only do these two things (or, made for api/apple.ts, only that). See supabase/007-quick.sql and 008.
  */
@@ -45,9 +46,11 @@ export async function quick(method: string, query: URLSearchParams, body: unknow
     const who = await whoIs(auth, env); if (!who) return { status: 401, json: { error: 'Sign in to your Archive first, or make a new code for the shortcut' } };
     const db = database(who);
     if (method === 'GET') return { status: 200, json: await search(query.get('q') ?? '', db, env, query.get('u') ?? undefined) };
-    if (method === 'POST') return { status: 200, json: await add(String((body as { key?: unknown } | null)?.key ?? ''), db, env) };
+    const sent = (body ?? {}) as { key?: unknown };
+    if (method === 'POST') return { status: 200, json: 'title' in sent ? await addManual(sent, db) : await add(String(sent.key ?? ''), db, env) };
     return { status: 405, json: { error: 'Not allowed' } };
   } catch (e) {
+    if (e instanceof Invalid) return { status: 400, json: { error: e.message } };
     if (e instanceof NotFound) return { status: 404, json: { error: e.message } };
     console.error('Quick add failed:', (e as Error).message);
     return { status: 502, json: { error: 'Something went wrong, so it may not have been added. Try again.' } };

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fit, pattern, readQuery, sectionOf } from './_quick';
 import { quick } from './quick';
+import { guess } from '../src/lib/quickText';
 
 const OWNER = 'owner-1', CODE = `arc_${'x'.repeat(43)}`;
 const ENV = { SUPABASE_URL: 'https://sb.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_x', TMDB_TOKEN: 'k' };
@@ -36,7 +37,7 @@ function matches(r: Row, col: string, cond: string): boolean {
 }
 beforeEach(() => {
   down = []; ownerless = [];
-  db = { quick_codes: [], artists: [], releases: [], credits: [], lists: [{ id: 'l1', owner: OWNER, name: 'Albums to check out' }], list_items: [{ id: 'i1', owner: OWNER, list_id: 'l1', position: 4 }], md_items: [], bk_books: [], bk_authors: [], bk_book_authors: [], bk_cache: [] };
+  db = { quick_codes: [], artists: [], releases: [], tracks: [], credits: [], lists: [{ id: 'l1', owner: OWNER, name: 'Albums to check out' }], list_items: [{ id: 'i1', owner: OWNER, list_id: 'l1', position: 4 }], md_items: [], bk_books: [], bk_authors: [], bk_book_authors: [], bk_cache: [] };
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
     const u = new URL(input);
@@ -66,6 +67,20 @@ describe('reading what was highlighted', () => {
     expect(readQuery('Mr. & Mrs. Smith').text).toBe('Mr. & Mrs. Smith');
   });
   it('drops the words around a name', () => { expect(readQuery('the new album from Griselda').text).toBe('Griselda'); expect(readQuery('Griselda’s new album').text).toBe('Griselda'); expect(readQuery("The Weeknd's latest single").text).toBe('The Weeknd'); expect(readQuery("Schindler's List").text).toBe("Schindler's List"); expect(readQuery('The Book Thief').text).toBe('The Book Thief'); });
+  it('drops tags and splits "who - what"', () => {
+    expect(readQuery('Kurupt & Hus KingPin - Caviar Kings [prod: Eminem]')).toMatchObject({ text: 'Kurupt & Hus KingPin Caviar Kings', title: 'Caviar Kings', by: 'Kurupt & Hus KingPin' });
+    expect(readQuery('[FRESH] Nas - Illmatic (1994)')).toMatchObject({ text: 'Nas Illmatic', year: 1994 });
+    expect(readQuery('[FRESH VIDEO] Test Rapper ft. Someone - Loud')).toMatchObject({ title: 'Loud', by: 'Test Rapper' });
+    expect(readQuery('Spider-Man').text).toBe('Spider-Man'); expect(readQuery('Self Portrait [New Morning]').text).toBe('Self Portrait [New Morning]');
+  });
+  it('fills in the form', () => {
+    const r = 'https://www.reddit.com/r/hiphopheads/'; const g = guess('Kurupt & Hus KingPin - Caviar Kings [prod: Eminem]', r);
+    expect(g).toEqual({ type: 'Song', title: 'Caviar Kings', by: 'Kurupt, Hus KingPin', producer: 'Eminem', year: '' });
+    expect(guess('Rapper - Loud (feat. Bob) (prod. by The Alchemist)', r)).toMatchObject({ title: 'Loud (feat. Bob)', by: 'Rapper', producer: 'The Alchemist' });
+    expect(guess('[FRESH ALBUM] Boldy James - Token of Appreciation')).toMatchObject({ type: 'Album', title: 'Token of Appreciation', by: 'Boldy James' });
+    expect(guess('Mission: Impossible - Fallout (2018)', 'https://letterboxd.com/x')).toEqual({ type: 'Movie', title: 'Mission: Impossible - Fallout', by: '', producer: '', year: '2018' });
+    expect(guess('Dune by Frank Herbert', 'https://www.goodreads.com/x')).toMatchObject({ type: 'Book', title: 'Dune', by: 'Frank Herbert' });
+  });
   it('keeps titles that are a year', () => { expect(readQuery('1984').text).toBe('1984'); });
   it('knows what some sites are about', () => { expect(sectionOf('https://letterboxd.com/film/heat/')).toBe('movie'); expect(sectionOf('https://www.albumoftheyear.org/x')).toBe('music'); expect(sectionOf('https://www.ft.com')).toBeUndefined(); expect(sectionOf('nonsense')).toBeUndefined(); });
   it('makes patterns the database can take', () => { expect(pattern('Beyoncé')).toBe('beyonc*'); expect(pattern('a,b(c)"')).toBe('a*b*c*'); expect(pattern('君の名は')).toBeNull(); });
@@ -109,7 +124,7 @@ describe('quick add', () => {
   });
   it('never changes something you’ve seen, but gives a status to one without', async () => {
     db.md_items.push({ id: 'm1', owner: OWNER, kind: 'movie', title: 'Night Shift', year: 1982, status: 'Watched', ext: { tmdb_id: 1 } });
-    expect(await put('movie:1')).toMatchObject({ already: true, message: '“Night Shift” is already in your Archive: Watched' }); expect(db.md_items[0].status).toBe('Watched');
+    expect(await put('movie:1')).toMatchObject({ already: true, message: "“Night Shift” (1982) is already in your Archive: Watched" }); expect(db.md_items[0].status).toBe('Watched');
     db.md_items[0].status = null; expect((await put('movie:1')).message).toContain('Now on your Watchlist'); expect(db.md_items[0].status).toBe('Watchlist'); expect(db.md_items).toHaveLength(1);
   });
   it('treats a remake as a different film', async () => { db.md_items.push({ id: 'm1', owner: OWNER, kind: 'movie', title: 'Night Shift', year: 2020, status: 'Watched', ext: { tmdb_id: 77 } }); expect((await put('movie:1')).already).toBeUndefined(); expect(db.md_items).toHaveLength(2); });
@@ -122,6 +137,34 @@ describe('quick add', () => {
   it('doesn’t mix up two books with one title', async () => {
     db.bk_books.push({ id: 'b1', owner: OWNER, title: 'Night Shift', status: 'finished' }); db.bk_authors.push({ id: 'p1', owner: OWNER, name: 'Someone Else' }); db.bk_book_authors.push({ id: 'x', owner: OWNER, book_id: 'b1', author_id: 'p1' });
     expect((await put('book:OL5W')).already).toBeUndefined(); expect(db.bk_books).toHaveLength(2);
+  });
+});
+
+describe('adding it yourself', () => {
+  const own = async (body: unknown, auth = 'Bearer signed-in') => { const r = await quick('POST', new URLSearchParams(), body, auth, ENV); return { status: r.status, ...(r.json as Row) } as Row; };
+  const SONG_ = { type: 'Song', title: 'Caviar Kings', by: 'Kurupt, Hus KingPin', producer: 'Eminem', year: '' };
+  it('adds a song with both artists and its producer, once, and can be undone', async () => {
+    db.artists.push({ id: 'k', owner: OWNER, name: 'Kurupt', aliases: [], is_producer: false }, { id: 'e', owner: OWNER, name: 'Eminem', aliases: [], is_producer: false });
+    const r = await own(SONG_); expect(r).toMatchObject({ status: 200, message: 'Added “Caviar Kings” by Kurupt & Hus KingPin to your library and Albums to check out' });
+    expect(db.releases[0]).toMatchObject({ title: 'Caviar Kings', type: 'Single', artist_credit: 'Kurupt & Hus KingPin', source: 'manual' }); expect(db.tracks[0]).toMatchObject({ release_id: db.releases[0].id, title: 'Caviar Kings', number: 1 });
+    const hus = db.artists.find((a) => a.name === 'Hus KingPin')!;
+    expect(db.credits.map((c) => [c.artist_id, c.role, c.release_id ?? c.track_id])).toEqual([['k', 'primary', db.releases[0].id], [hus.id, 'primary', db.releases[0].id], ['e', 'producer', db.tracks[0].id]]);
+    expect(db.artists.find((a) => a.id === 'e')!.is_producer).toBe(true); expect(r.undo).toMatchObject({ drop: { artists: [hus.id], tracks: [db.tracks[0].id] }, restore: [{ table: 'artists', id: 'e', patch: { is_producer: false } }] });
+    expect(await own(SONG_)).toMatchObject({ already: true }); expect(db.releases).toHaveLength(1);
+  });
+  it('keeps one act with a comma whole, and a song apart from its album', async () => {
+    db.artists.push({ id: 't', owner: OWNER, name: 'Tyler, The Creator', aliases: [] });
+    await own({ type: 'Album', title: 'Igor', by: 'Tyler, The Creator', producer: 'Tyler, The Creator' }); expect(db.credits[0].artist_id).toBe('t');
+    await own({ type: 'Song', title: 'Igor', by: 'Tyler, The Creator' }); expect(db.releases.map((x) => x.type)).toEqual(['Album', 'Single']);
+  });
+  it('adds every other kind', async () => {
+    expect((await own({ type: 'Artist', title: 'New Name' })).message).toBe('Added New Name to your artists');
+    expect((await own({ type: 'Book', title: 'A Zine', by: 'Ann Lee, Bo Ray', year: '2020' })).status).toBe(200); expect(db.bk_books[0]).toMatchObject({ title: 'A Zine', sort_title: 'Zine', pub_year: 2020, status: 'unread', source: 'manual' }); expect(db.bk_book_authors).toHaveLength(2); expect(db.bk_cache).toHaveLength(0);
+    for (const [type, kind, status] of [['Movie', 'movie', 'Watchlist'], ['TV', 'tv', 'Watchlist'], ['Game', 'game', 'Wishlist']]) { expect((await own({ type, title: 'Home Video', by: 'Me' })).status).toBe(200); expect(db.md_items.at(-1)).toMatchObject({ kind, status, title: 'Home Video' }); expect(await own({ type, title: 'home video' })).toMatchObject({ already: true }); }
+  });
+  it('says what is missing, and needs a sign-in', async () => {
+    for (const b of [{ title: 'x' }, { type: 'Person', title: 'x' }, { type: 'Movie', title: ' ' }, { type: 'Song', title: 'x' }, { type: 'Movie', title: 'x', year: '20x4' }, { type: 'Movie', title: { a: 1 } }]) expect((await own(b)).status).toBe(400);
+    expect((await own(SONG_, '')).status).toBe(401); expect(db.releases).toHaveLength(0);
   });
 });
 
