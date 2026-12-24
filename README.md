@@ -49,7 +49,7 @@ Without Supabase configured, the app runs in browser-only mode (IndexedDB). That
 
 `/api/quick` searches music, books, movies, TV and games at once and adds what you pick: music to the library (and to "Albums to check out" or "Artists to check out" if you have those lists), films and shows to the Watchlist, games to the Wishlist, books as unread.
 
-- **Chrome**: the Desk Watchlist extension opens any address you list on its Options page at `/quick`. Add your Archive's address there.
+- **Chrome**: the extension in `extension/` adds a toolbar button and a right-click entry that open `/quick` with what you highlighted. See its README to install it.
 - **iPhone, iPad, Mac**: a shortcut that sends a code instead of a sign-in. Run `supabase/007-quick.sql` once. Codes can only search and add; the database keeps a fingerprint of each, and deleting its row in `quick_codes` switches it off.
 
 ## Local dev
