@@ -1,12 +1,13 @@
 import { norm } from '../src/lib/util.js';
+import { isMusic, readQuery, sectionOf, typeOf, type Manual, type Section } from '../src/lib/quickText.js';
 import { callSource, type Env } from './ext.js';
 
 /*
  * Quick add: search music, books, movies, TV and games at once for something you've just read about, and add one.
  * Used by the /quick window (signed in) and by the "Add to Archive" shortcut (a code, see quick.ts).
- * Whoever calls only ever sends back a key like "movie:949"; everything saved is looked up again here.
+ * For something found, the caller only sends back a key like "movie:949", and everything saved is looked up again here.
+ * Something no site knows is saved as typed (addManual).
  */
-export type Section = 'music' | 'movie' | 'tv' | 'game' | 'book';
 export interface Hit { key: string; section: Section; type: string; title: string; by?: string; year: number | null; image: string | null; label: string; /** Set when it's already in the Archive */ have?: string }
 interface Raw extends Omit<Hit, 'label'> { pop: number }
 type Row = Record<string, unknown> & { id: string };
@@ -16,7 +17,8 @@ export interface Db {
   insert(table: string, rows: Record<string, unknown>[]): Promise<void>;
   update(table: string, id: string, patch: Record<string, unknown>): Promise<void>;
 }
-export interface Added { ok: true; message: string; already?: boolean; path?: string; undo?: { drop?: Record<string, string[]>; restore?: { table: string; id: string; patch: Record<string, unknown> } } }
+interface Restore { table: string; id: string; patch: Record<string, unknown> }
+export interface Added { ok: true; message: string; already?: boolean; path?: string; undo?: { drop?: Record<string, string[]>; restore?: Restore | Restore[] } }
 
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -32,29 +34,7 @@ async function get<T>(env: Env, src: string, path: string, params: Record<string
   return JSON.parse(r.body) as T;
 }
 
-// ——— What was highlighted ———
-const SITES: [RegExp, Section][] = [
-  [/(^|\.)(albumoftheyear|rateyourmusic|pitchfork|genius|discogs|soundcloud|bandcamp|last|spotify|hotnewhiphop|hiphopdx|xxlmag|musicbrainz)\./, 'music'], [/^music\./, 'music'],
-  [/(^|\.)(letterboxd)\./, 'movie'], [/(^|\.)(serializd|thetvdb)\./, 'tv'], [/(^|\.)(goodreads|storygraph|openlibrary|librarything|waterstones)\./, 'book'],
-  [/(^|\.)(backloggd|steampowered|igdb|ign|eurogamer|kotaku|polygon|gamespot|howlongtobeat)\./, 'game'],
-];
-/** What the page is about, going by the site, to put those results first. */
-export function sectionOf(url?: string): Section | undefined {
-  try { const h = new URL(url!).hostname.replace(/^www\./, ''); return SITES.find(([re]) => re.test(h))?.[1]; } catch { return undefined; }
-}
-/** Tidies highlighted text: quotes, line breaks, a "(1995)" on the end, and "Dune by Frank Herbert" into its two halves. */
-export function readQuery(raw: string): { text: string; title: string; by: string; year: number | null } {
-  let s = raw.replace(/[“”"«»*_]/g, ' ').replace(/(^|\s)['‘]|['’](\s|$)/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
-  const y = s.match(/[\s,]*[([]?\b(1[89]\d\d|20\d\d)[)\]]\s*$/); const year = y ? Number(y[1]) : null;
-  if (y) s = s.slice(0, y.index).trim();
-  s = s.replace(/^[\s.,;:!?–—-]+|[\s,;:–—-]+$/g, '').replace(/(?<=\w{3})\.$/, '');
-  // "the new album from Griselda" is about Griselda
-  s = s.replace(/^(?:the |an? |his |her |their )?(?:new |latest |debut |upcoming |first |second )*(?:album|mixtape|ep|song|single|film|movie|book|novel|memoir|game|show|series),? (?:called|titled|from|by) (?=\S)/i, '');
-  // "Griselda's new album" too, but not "Schindler's List"
-  s = s.replace(/^(.{2,}?)['’]s? (?:new|latest|debut|upcoming|first|second|next|last) (?:album|mixtape|ep|song|single|film|movie|book|novel|memoir|game|show|series)$/i, '$1');
-  const m = s.match(/^(.{2,}?)\s+by\s+(.{2,})$/i);
-  return { text: m ? `${m[1]} ${m[2]}` : s, title: m ? m[1] : s, by: m ? m[2] : '', year };
-}
+export { readQuery, sectionOf };
 /** How well a result fits what was highlighted. */
 export function fit(q: ReturnType<typeof readQuery>, h: { title: string; by?: string; year: number | null; pop: number; section: Section }, about?: Section): number {
   const t = norm(h.title), by = norm(h.by ?? ''), all = norm(q.text), title = norm(q.title);
@@ -163,11 +143,11 @@ const extOf = (r: Row) => (r.ext ?? {}) as Record<string, unknown>;
 
 const findReleases = async (db: Db, titles: string[], deezerIds: number[]) => {
   const or = anyOf([...like('title', titles), ...(deezerIds.length ? [`ext->>deezer_id.in.(${deezerIds.join(',')})`] : [])]);
-  return or ? db.find('releases', { select: 'id,title,artist_credit,year,ext', or }) : [];
+  return or ? db.find('releases', { select: 'id,title,type,artist_credit,year,ext', or }) : [];
 };
 const findArtists = async (db: Db, list: string[]) => {
   const or = anyOf([...like('name', list), ...[...new Set(list)].map((n) => `aliases.cs.{${JSON.stringify(n.replace(/["\\{}(),]/g, ''))}}`)]);
-  return or ? db.find('artists', { select: 'id,name,aliases,links,ext', or }) : [];
+  return or ? db.find('artists', { select: 'id,name,aliases,links,ext,is_producer', or }) : [];
 };
 const findMedia = async (db: Db, titles: string[], ids: { tmdb: string[]; steam: string[]; igdb: string[] }) => {
   const id = (col: string, xs: string[]) => (xs.length ? [`ext->>${col}.in.(${xs.join(',')})`] : []);
@@ -209,13 +189,21 @@ const AGAIN = '✎ Search for something else';
 export interface Found { query: string; results: Hit[]; failed: string[]; /** The shortcut shows these lines */ menu: string[] }
 const LIMIT = 12, PER_TYPE = 3;
 export async function search(raw: string, db: Db, env: Env, url?: string): Promise<Found> {
-  const q = readQuery(raw); const about = sectionOf(url); if (!norm(q.text) && !q.text) return { query: '', results: [], failed: [], menu: [AGAIN] };
+  const q = readQuery(raw); const about = sectionOf(url);
+  if (!norm(q.text) && !q.text) return { query: '', results: [], failed: [], menu: [AGAIN] };
   const failed: string[] = [];
-  const found = (await Promise.all(SOURCES.map((s) => s.find(q, env).catch((e) => { console.error(`Quick add, ${s.name}:`, (e as Error).message); failed.push(s.name); return [] as Raw[]; })))).flat();
-  // An album on both sites is one result: the one with a cover
-  const streaming = found.filter((h) => h.key.startsWith('album:'));
-  const ranked = found.filter((h) => !h.key.startsWith('mb:') || !streaming.some((a) => norm(a.title) === norm(h.title) && sameArtist(a.by ?? '', h.by ?? '')))
-    .map((h) => ({ h, s: fit(q, h, about) })).sort((a, b) => b.s - a.s).filter((x, _i, all) => x.s >= Math.max(1.1, all[0].s - 2.6));
+  const look = async (ask: typeof q) => {
+    failed.length = 0;
+    const found = (await Promise.all(SOURCES.map((s) => s.find(ask, env).catch((e) => { console.error(`Quick add, ${s.name}:`, (e as Error).message); failed.push(s.name); return [] as Raw[]; })))).flat();
+    // An album on both sites is one result: the one with a cover
+    const streaming = found.filter((h) => h.key.startsWith('album:'));
+    return found.filter((h) => !h.key.startsWith('mb:') || !streaming.some((a) => norm(a.title) === norm(h.title) && sameArtist(a.by ?? '', h.by ?? '')))
+      .map((h) => ({ h, s: fit(ask, h, about) })).sort((a, b) => b.s - a.s).filter((x, _i, all) => x.s >= Math.max(1.1, all[0].s - 2.6));
+  };
+  let ranked = await look(q);
+  // "Kurupt & Hus KingPin - Caviar Kings": the sites may only know it under the first name
+  const first = splitNames(q.by)[0];
+  if (!ranked.length && first && norm(first) !== norm(q.by)) ranked = await look({ ...q, text: `${first} ${q.title}`, by: first });
   const count = new Map<string, number>(); const top: Raw[] = [];
   for (const { h } of ranked) {
     const t = h.section === 'music' && !['Artist', 'Song'].includes(h.type) ? 'album' : h.type; const n = count.get(t) ?? 0;
@@ -244,6 +232,7 @@ export async function search(raw: string, db: Db, env: Env, url?: string): Promi
 
 // ——— Adding ———
 export class NotFound extends Error {}
+export class Invalid extends Error {}
 const splitNames = (s: string) => s.split(/\s*(?:&|,|\bx\b)\s*/i).map((x) => x.trim()).filter(Boolean);
 
 /** Puts something on your "Albums to check out" or "Artists to check out" list, if you have it. */
@@ -254,27 +243,47 @@ async function toCheckOut(db: Db, what: 'Albums' | 'Artists', entity_type: strin
   return { name: String(list.name), id };
 }
 
-async function addRelease(db: Db, r: { title: string; type: string; date: string | null; year: number | null; by: string; art: string | null; links: Record<string, string>; ext: Record<string, unknown> }, song?: string): Promise<Added> {
+async function addRelease(db: Db, r: { title: string; type: string; date: string | null; year: number | null; by: string; art: string | null; links: Record<string, string>; ext: Record<string, unknown> }, song?: string, byHand?: { producers: string[]; track: boolean }): Promise<Added> {
   const via = song && norm(song) !== norm(r.title) ? `, the ${r.type === 'Single' ? 'single' : r.type === 'EP' ? 'EP' : 'album'} with “${song}”,` : '';
-  const have = findRelease(await findReleases(db, [r.title], r.ext.deezer_id ? [Number(r.ext.deezer_id)] : []), r.title, r.by, r.ext.deezer_id as number | undefined);
+  // A song typed by hand isn't the album it shares a name with, nor the other way round
+  const same = (await findReleases(db, [r.title], r.ext.deezer_id ? [Number(r.ext.deezer_id)] : [])).filter((x) => !byHand || (x.type === 'Single') === (r.type === 'Single'));
+  const have = findRelease(same, r.title, r.by, r.ext.deezer_id as number | undefined);
   if (have) return { ok: true, already: true, message: `“${have.title}”${via} is already in your library`, path: `/release/${have.id}` };
   // "A & B" is two artists only when you already have one of them and not the pair, as in the app
-  const parts = splitNames(r.by); const known = await findArtists(db, [r.by, ...parts]);
-  const people = parts.length > 1 && !findArtist(known, r.by) && parts.some((p) => findArtist(known, p)) ? parts : [r.by];
-  const fresh: Row[] = []; const ids: string[] = [];
-  for (const name of people) {
+  const parts = splitNames(r.by); const makers = byHand?.producers ?? []; const pair = byHand ? together(parts) || r.by : r.by;
+  const known = await findArtists(db, [r.by, pair, ...parts, ...makers]);
+  // Typed by hand, commas mean several people, unless you already have them as one act ("Tyler, The Creator")
+  const one = findArtist(known, r.by) ?? findArtist(known, pair); const several = parts.length > 1 && !one && (/,/.test(r.by) && !!byHand || parts.some((p) => findArtist(known, p)));
+  const people = several ? parts : [one ? String(one.name) : r.by]; const credit = several ? pair : r.by;
+  const fresh: Row[] = []; const flag: string[] = [];
+  const idsOf = (list: string[], producer: boolean) => [...new Set(list.map((name) => {
     let a = findArtist([...known, ...fresh], name);
-    if (!a) { a = { id: uid(), name, is_producer: false, aliases: [], links: {}, ext: { quick_at: now() } }; fresh.push(a); }
-    if (!ids.includes(a.id)) ids.push(a.id);
-  }
-  const id = uid();
+    if (!a) { a = { id: uid(), name, is_producer: producer, aliases: [], links: {}, ext: { quick_at: now() } }; fresh.push(a); }
+    else if (producer && !a.is_producer) { a.is_producer = true; if (!fresh.includes(a)) flag.push(a.id); }
+    return a.id;
+  }))];
+  const ids = idsOf(people, false), makerIds = idsOf(makers, true);
+  const id = uid(); const track = byHand?.track ? uid() : null;
   if (fresh.length) await db.insert('artists', fresh);
-  await db.insert('releases', [{ id, title: r.title, type: r.type, date: r.date, year: r.year, artist_credit: r.by, artwork_url: r.art, source: 'search', links: r.links, ext: { ...r.ext, quick_at: now() } }]);
+  await db.insert('releases', [{ id, title: r.title, type: r.type, date: r.date, year: r.year, artist_credit: credit, artwork_url: r.art, source: byHand ? 'manual' : 'search', links: r.links, ext: { ...r.ext, quick_at: now() } }]);
   const credits = ids.map((artist_id, position) => ({ id: uid(), artist_id, release_id: id, track_id: null, role: 'primary', position }));
+  // As in the app: a song's producers go on the song, an album's on the album
+  if (track) await db.insert('tracks', [{ id: track, release_id: id, disc: null, number: 1, title: r.title, artist_credit: null, duration_ms: null, links: {}, ext: { manual: true } }]);
+  credits.push(...makerIds.map((artist_id, position) => ({ id: uid(), artist_id, release_id: track ? null : id, track_id: track, role: track ? 'producer' : 'exec_producer', position })) as typeof credits);
   await db.insert('credits', credits);
+  for (const a of flag) await db.update('artists', a, { is_producer: true, updated_at: now() });
   const list = await toCheckOut(db, 'Albums', 'release', id).catch(() => null);
-  return { ok: true, message: `Added “${r.title}”${via} by ${r.by} to your library${list ? ` and ${list.name}` : ''}`, path: `/release/${id}`,
-    undo: { drop: { ...(list ? { list_items: [list.id] } : {}), credits: credits.map((c) => c.id), releases: [id], ...(fresh.length ? { artists: fresh.map((a) => a.id) } : {}) } } };
+  return { ok: true, message: `Added “${r.title}”${via} by ${credit} to your library${list ? ` and ${list.name}` : ''}`, path: `/release/${id}`,
+    undo: { drop: { ...(list ? { list_items: [list.id] } : {}), credits: credits.map((c) => c.id), ...(track ? { tracks: [track] } : {}), releases: [id], ...(fresh.length ? { artists: fresh.map((a) => a.id) } : {}) },
+      ...(flag.length ? { restore: flag.map((a) => ({ table: 'artists', id: a, patch: { is_producer: false } })) } : {}) } };
+}
+
+async function addArtist(db: Db, name: string, image_url: string | null, links: Record<string, string>, ext: Record<string, unknown>): Promise<Added> {
+  const have = findArtist(await findArtists(db, [name]), name);
+  if (have) return { ok: true, already: true, message: `${have.name} is already in your library`, path: `/artist/${have.id}` };
+  const row = { id: uid(), name, is_producer: false, aliases: [], image_url, links, ext: { ...ext, quick_at: now() } };
+  await db.insert('artists', [row]); const list = await toCheckOut(db, 'Artists', 'artist', row.id).catch(() => null);
+  return { ok: true, message: `Added ${row.name} to your artists${list ? ` and ${list.name}` : ''}`, path: `/artist/${row.id}`, undo: { drop: { ...(list ? { list_items: [list.id] } : {}), artists: [row.id] } } };
 }
 
 /** Deezer answers a missing id with 200 and an error inside. */
@@ -312,16 +321,17 @@ async function mediaDetails(env: Env, src: string, id: string) {
     studio: d.developers?.[0] ?? null, links: { steam: `https://store.steampowered.com/app/${id}/` }, ext: { steam_id: Number(id), overview: d.short_description, fetched_at } };
 }
 
+async function haveMedia(db: Db, have: Row, want: string, path: string): Promise<Added> {
+  if (have.status) return { ok: true, already: true, message: `“${have.title}”${have.year ? ` (${have.year})` : ''} is already in your Archive: ${have.status}`, path };
+  await db.update('md_items', have.id, { status: want, updated_at: now() });
+  return { ok: true, message: `“${have.title}” was in your Archive with no status. Now on your ${want}`, path, undo: { restore: { table: 'md_items', id: have.id, patch: { status: null } } } };
+}
 async function addMedia(db: Db, env: Env, src: string, id: string): Promise<Added> {
   const kind = src === 'movie' || src === 'tv' ? src : 'game'; const k = KINDS[kind];
   const d = await mediaDetails(env, src, id); const year = yr(d.date);
   const have = findItem(await findMedia(db, [d.title], { tmdb: kind === 'game' ? [] : [id], steam: src === 'steam' ? [id] : [], igdb: src === 'igdb' ? [id] : [] }), kind, src, id, d.title, year);
   const path = (x: string) => `${k.path}/item/${encodeURIComponent(x)}`;
-  if (have?.status) return { ok: true, already: true, message: `“${have.title}” is already in your Archive: ${have.status}`, path: path(have.id) };
-  if (have) {
-    await db.update('md_items', have.id, { status: k.want, updated_at: now() });
-    return { ok: true, message: `“${have.title}” was in your Archive with no status. Now on your ${k.want}`, path: path(have.id), undo: { restore: { table: 'md_items', id: have.id, patch: { status: null } } } };
-  }
+  if (have) return haveMedia(db, have, k.want, path(have.id));
   const item = { id: uid(), kind, ...d, year, status: k.want, ext: { ...JSON.parse(JSON.stringify(d.ext)), quick_at: now() } };
   await db.insert('md_items', [item]);
   return { ok: true, message: `Added “${d.title}”${year ? ` (${year})` : ''} to your ${k.want}`, path: path(item.id), undo: { drop: { md_items: [item.id] } } };
@@ -332,23 +342,27 @@ async function addBook(db: Db, env: Env, work: string): Promise<Added> {
   const authors = (d.author_name ?? []).slice(0, 4); const rows = await findBooks(db, [d.title], [work]);
   const have = findBook(rows, work, d.title, writtenBy(await bookAuthors(db, rows), authors));
   if (have) return { ok: true, already: true, message: `“${have.title}” is already in your books: ${have.status}` };
+  const year = d.first_publish_year ?? null;
+  return saveBook(db, { title: d.title, pub_year: year, pub_year_source: year ? 'openlibrary' : null, ol_work_id: `/works/${work}`, cover_url: cover(d), pages: d.number_of_pages_median ?? null, language: d.language?.includes('eng') ? 'English' : null, source: 'openlibrary' }, authors, d.author_key ?? [], `/works/${work}`);
+}
+/** `key`: the Open Library page it came from, if it did. */
+async function saveBook(db: Db, facts: Record<string, unknown> & { title: string }, authors: string[], authorKeys: string[], key?: string): Promise<Added> {
   const or = anyOf(like('name', authors)); const known = authors.length && or ? await db.find('bk_authors', { select: 'id,name', or }) : [];
   const fresh: Row[] = []; const ids: string[] = [];
   authors.forEach((name, i) => {
     let a = [...known, ...fresh].find((x) => norm(String(x.name)) === norm(name));
-    if (!a) { const p = name.trim().split(/\s+/); a = { id: uid(), name: name.trim(), sort_name: p.length > 1 ? `${p.at(-1)}, ${p.slice(0, -1).join(' ')}` : name.trim(), ol_author_id: d.author_key?.[i] ?? null, imported: { name: name.trim() } }; fresh.push(a); }
+    if (!a) { const p = name.trim().split(/\s+/); a = { id: uid(), name: name.trim(), sort_name: p.length > 1 ? `${p.at(-1)}, ${p.slice(0, -1).join(' ')}` : name.trim(), ol_author_id: authorKeys[i] ?? null, imported: { name: name.trim() } }; fresh.push(a); }
     if (!ids.includes(a.id)) ids.push(a.id);
   });
-  const id = uid(); const year = d.first_publish_year ?? null;
-  const facts = { title: d.title, pub_year: year, pub_year_source: year ? 'openlibrary' : null, ol_work_id: `/works/${work}`, cover_url: cover(d), pages: d.number_of_pages_median ?? null, language: d.language?.includes('eng') ? 'English' : null, source: 'openlibrary' };
+  const id = uid();
   if (fresh.length) await db.insert('bk_authors', fresh);
-  await db.insert('bk_books', [{ id, ...facts, sort_title: d.title.trim().replace(/^(the|a|an)\s+/i, ''), status: 'unread', imported: facts }]);
+  await db.insert('bk_books', [{ id, ...facts, sort_title: facts.title.trim().replace(/^(the|a|an)\s+/i, ''), status: 'unread', imported: facts }]);
   const links = ids.map((author_id, position) => ({ id: uid(), book_id: id, author_id, role: 'author', position }));
   if (links.length) await db.insert('bk_book_authors', links);
   // Tells the Books app this one has been looked up already
-  await db.insert('bk_cache', [{ id: `match:${id}`, source: 'match', query: `match:${id}`, payload: { status: 'applied', key: `/works/${work}` }, fetched_at: now() }]).catch(() => undefined);
-  return { ok: true, message: `Added “${d.title}”${authors[0] ? ` by ${authors[0]}` : ''} to your books, unread`,
-    undo: { drop: { bk_cache: [`match:${id}`], ...(links.length ? { bk_book_authors: links.map((l) => l.id) } : {}), bk_books: [id], ...(fresh.length ? { bk_authors: fresh.map((a) => a.id) } : {}) } } };
+  if (key) await db.insert('bk_cache', [{ id: `match:${id}`, source: 'match', query: `match:${id}`, payload: { status: 'applied', key }, fetched_at: now() }]).catch(() => undefined);
+  return { ok: true, message: `Added “${facts.title}”${authors[0] ? ` by ${authors[0]}` : ''} to your books, unread`,
+    undo: { drop: { ...(key ? { bk_cache: [`match:${id}`] } : {}), ...(links.length ? { bk_book_authors: links.map((l) => l.id) } : {}), bk_books: [id], ...(fresh.length ? { bk_authors: fresh.map((a) => a.id) } : {}) } } };
 }
 
 export async function add(key: string, db: Db, env: Env): Promise<Added> {
@@ -362,11 +376,36 @@ export async function add(key: string, db: Db, env: Env): Promise<Added> {
     return addRelease(db, { title: g.title, type: mbType(g), date: d.length === 10 ? d : null, year: yr(d), by: credit(g), art: null, links: { musicbrainz: `https://musicbrainz.org/release-group/${g.id}` }, ext: { mbid: g.id } });
   }
   if (src === 'artist') {
-    const a = await deezer<DzArtist>(env, `artist/${id}`); const have = findArtist(await findArtists(db, [a.name]), a.name);
-    if (have) return { ok: true, already: true, message: `${have.name} is already in your library`, path: `/artist/${have.id}` };
-    const row = { id: uid(), name: a.name, is_producer: false, aliases: [], image_url: a.picture_xl ?? null, links: a.link ? { deezer: a.link } : {}, ext: { deezer_id: a.id, quick_at: now() } };
-    await db.insert('artists', [row]); const list = await toCheckOut(db, 'Artists', 'artist', row.id).catch(() => null);
-    return { ok: true, message: `Added ${row.name} to your artists${list ? ` and ${list.name}` : ''}`, path: `/artist/${row.id}`, undo: { drop: { ...(list ? { list_items: [list.id] } : {}), artists: [row.id] } } };
+    const a = await deezer<DzArtist>(env, `artist/${id}`);
+    return addArtist(db, a.name, a.picture_xl ?? null, a.link ? { deezer: a.link } : {}, { deezer_id: a.id });
   }
   return addMedia(db, env, src, id);
+}
+
+// ——— Adding by hand ———
+const together = (n: string[]) => (n.length > 1 ? `${n.slice(0, -1).join(', ')} & ${n.at(-1)}` : n[0]);
+
+export async function addManual(raw: Partial<Record<keyof Manual, unknown>>, db: Db): Promise<Added> {
+  const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const type = typeOf(str(raw.type)), title = str(raw.title), by = str(raw.by), producer = str(raw.producer); const y = str(raw.year); const year = y ? Number(y) : null;
+  if (!type) throw new Invalid('Pick what it is first');
+  if (!title) throw new Invalid(type === 'Artist' ? 'It needs a name' : 'It needs a title');
+  if (year !== null && !(Number.isInteger(year) && year >= 1000 && year <= 2100)) throw new Invalid('That year can’t be read. Try 2024, or leave it out');
+  if (type === 'Artist') return addArtist(db, title, null, {}, {});
+  if (isMusic(type)) {
+    if (!by) throw new Invalid('Who is it by?');
+    return addRelease(db, { title, type: type === 'Song' ? 'Single' : type, date: null, year, by, art: null, links: {}, ext: {} }, undefined, { producers: splitNames(producer), track: type === 'Song' });
+  }
+  if (type === 'Book') {
+    const authors = splitNames(by); const rows = await findBooks(db, [title], []);
+    const have = findBook(rows, '', title, writtenBy(await bookAuthors(db, rows), authors));
+    if (have) return { ok: true, already: true, message: `“${have.title}” is already in your books: ${have.status}` };
+    return saveBook(db, { title, pub_year: year, pub_year_source: null, source: 'manual' }, authors, []);
+  }
+  const kind = type === 'Movie' ? 'movie' : type === 'TV' ? 'tv' : 'game'; const k = KINDS[kind]; const path = (x: string) => `${k.path}/item/${encodeURIComponent(x)}`;
+  const have = (await findMedia(db, [title], { tmdb: [], steam: [], igdb: [] })).find((r) => r.kind === kind && norm(String(r.title)) === norm(title) && (!year || !r.year || Number(r.year) === year));
+  if (have) return haveMedia(db, have, k.want, path(have.id));
+  const item = { id: uid(), kind, title, date: null, year, poster_url: null, genres: [], creator: kind === 'game' ? null : by || null, studio: kind === 'game' ? by || null : null, franchise: null, links: {}, status: k.want, ext: { quick_at: now() } };
+  await db.insert('md_items', [item]);
+  return { ok: true, message: `Added “${title}”${year ? ` (${year})` : ''} to your ${k.want}`, path: path(item.id), undo: { drop: { md_items: [item.id] } } };
 }
