@@ -334,6 +334,8 @@ function MergeArtist({ artist, onClose }: { artist: Artist; onClose: () => void 
 
 // ——— Discography import from Apple Music + MusicBrainz ———
 interface Row { key: string; title: string; credit: string; date?: string; type: string; artwork?: string; apple?: AppleAlbum; mb?: MBGroup; have?: Release }
+/** An album and a single can share a name ("Money in the Bank"), so they're kept apart; repeats of the same thing are merged. */
+const importKey = (title: string, type: string) => `${norm(title)}|${type === 'Single' ? 'single' : ''}`;
 function mbType(g: MBGroup) {
   if (g.secondary.includes('Mixtape/Street')) return 'Mixtape';
   if (g.secondary.includes('Compilation')) return 'Compilation';
@@ -341,6 +343,11 @@ function mbType(g: MBGroup) {
   if (g.secondary.includes('Soundtrack')) return 'Soundtrack';
   if (g.secondary.includes('Remix')) return 'Other';
   return g.type === 'Album' ? 'Album' : g.type === 'EP' ? 'EP' : g.type === 'Single' ? 'Single' : 'Other';
+}
+
+/** Tries a few times, further apart each time: MusicBrainz turns people away for a moment when it's busy. */
+async function stubborn<T>(f: () => Promise<T>, waits = [1500, 4000, 8000]): Promise<T> {
+  for (let i = 0; ; i++) try { return await f(); } catch (e) { if (i >= waits.length) throw e; await new Promise((ok) => setTimeout(ok, waits[i])); }
 }
 
 function DiscographyImporter({ artist, onClose }: { artist: Artist; onClose: () => void }) {
@@ -354,8 +361,9 @@ function DiscographyImporter({ artist, onClose }: { artist: Artist; onClose: () 
   const [types, setTypes] = useState<Set<string>>(new Set()); // nothing shown or ticked until you choose
   const [mbChoices, setMbChoices] = useState<{ id: string; name: string; disambiguation?: string; country?: string }[] | null>(null);
 
+  const [noMb, setNoMb] = useState(false);
   async function load(mbidOverride?: string) {
-    setStatus('Finding the artist on Apple Music and MusicBrainz…'); setMbChoices(null);
+    setNoMb(false); setStatus('Finding the artist on Apple Music and MusicBrainz…'); setMbChoices(null);
     const ext = { ...artist.ext }; const links = { ...artist.links };
     try {
       if (!ext.apple_id) { const m = (await appleSearchArtists(artist.name)).find((x) => norm(x.name) === norm(artist.name)); if (m) { ext.apple_id = m.id; links.apple ??= m.url; } }
@@ -366,25 +374,34 @@ function DiscographyImporter({ artist, onClose }: { artist: Artist; onClose: () 
       }
       if (ext.apple_id !== artist.ext.apple_id || ext.mbid !== artist.ext.mbid) await upsert('artists', [{ ...artist, ext, links, updated_at: now() }]);
       setStatus('Loading releases…');
-      const [apple, mb] = await Promise.all([
-        ext.apple_id ? appleArtistAlbums(ext.apple_id as number).catch(() => []) : [],
-        ext.mbid ? mbArtistGroups(ext.mbid).catch(() => []) : [],
-      ]);
       const mine = (ix.creditsByArtist.get(artist.id) ?? []).filter((c) => c.role === 'primary' && c.release_id).map((c) => ix.releases.get(c.release_id!)!).filter(Boolean);
-      const haveBy = new Map(mine.map((r) => [norm(r.title), r]));
-      const map = new Map<string, Row>();
-      for (const g of mb) {
-        const k = norm(g.title);
-        map.set(k, { key: k, title: g.title, credit: g.artist || artist.name, date: g.date, type: mbType(g), mb: g, have: haveBy.get(k) });
-      }
-      for (const al of apple) {
-        const k = norm(al.title); const e = map.get(k);
-        if (e) { e.apple = al; e.artwork = al.artwork; e.date ??= al.date; if (e.type === 'Other') e.type = al.kind; }
-        else map.set(k, { key: k, title: al.title, credit: al.artist, date: al.date, type: al.kind, artwork: al.artwork, apple: al, have: haveBy.get(k) });
-      }
-      const list = [...map.values()].sort((x, y) => (x.date ?? '9').localeCompare(y.date ?? '9'));
-      setRows(list);
-      setStatus(!apple.length && !mb.length ? 'Nothing found. Check the artist name, or add releases by hand.' : `${apple.length} from Apple Music, ${mb.length} from MusicBrainz`);
+      const haveBy = new Map(mine.map((r) => [importKey(r.title, r.type), r]));
+      let apple: AppleAlbum[] | null = null, mb: MBGroup[] | null = null; const missing: string[] = [];
+      // Each source shows as soon as it answers. MusicBrainz is the only one that knows a mixtape from an album, and it's often busy.
+      const show = () => {
+        const map = new Map<string, Row>();
+        for (const g of mb ?? []) {
+          const type = mbType(g); const k = importKey(g.title, type);
+          if (!map.has(k)) map.set(k, { key: k, title: g.title, credit: g.artist || artist.name, date: g.date, type, mb: g, have: haveBy.get(k) });
+        }
+        for (const al of apple ?? []) {
+          const k = importKey(al.title, al.kind); const e = map.get(k);
+          if (e) { e.apple ??= al; e.artwork ??= al.artwork; e.date ??= al.date; if (e.type === 'Other') e.type = al.kind; }
+          else map.set(k, { key: k, title: al.title, credit: al.artist, date: al.date, type: al.kind, artwork: al.artwork, apple: al, have: haveBy.get(k) });
+        }
+        setRows([...map.values()].sort((x, y) => (x.date ?? '9').localeCompare(y.date ?? '9')));
+        const say = (n: unknown[] | null, name: string) => (n ? `${n.length} from ${name}` : missing.includes(name) ? `${name} didn’t answer` : `still waiting for ${name}…`);
+        const parts = [ext.apple_id ? say(apple, 'Apple Music') : 'not found on Apple Music', ext.mbid ? say(mb, 'MusicBrainz') : 'not found on MusicBrainz'];
+        const repeats = (apple?.length ?? 0) + (mb?.length ?? 0) - map.size;
+        setStatus(apple && mb && !apple.length && !mb.length ? 'Nothing found. Check the artist name, or add releases by hand.' : `${parts.join(', ')}${apple && mb && repeats > 0 ? `. ${map.size} different releases once repeats are merged` : ''}`);
+        setNoMb(missing.includes('MusicBrainz'));
+      };
+      const failed = (name: string) => () => { missing.push(name); show(); };
+      await Promise.all([
+        ext.apple_id ? appleArtistAlbums(ext.apple_id as number).then((x) => { apple = x; show(); }, failed('Apple Music')) : null,
+        ext.mbid ? stubborn(() => mbArtistGroups(ext.mbid!)).then((x) => { mb = x; show(); }, failed('MusicBrainz')) : null,
+      ]);
+      if (!ext.apple_id && !ext.mbid) show();
     } catch (e) { setStatus((e as Error).message); }
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -418,7 +435,8 @@ function DiscographyImporter({ artist, onClose }: { artist: Artist; onClose: () 
   const allTypes = [...new Set(rows?.map((r) => r.type) ?? [])];
   return (
     <Modal title={`Import ${artist.name}'s discography`} onClose={onClose} wide>
-      <div className="small muted" style={{ marginBottom: 12 }}>{status}</div>
+      <div className="small muted" role="status" style={{ marginBottom: 12 }}>{status}</div>
+      {noMb && <div className="panel row" style={{ marginBottom: 12 }}><span>Mixtapes and most EPs are missing: only MusicBrainz lists them separately, and it’s busy right now.</span><button className="btn sm" onClick={() => void load()}>Try again</button></div>}
       {mbChoices && <div className="panel" style={{ marginBottom: 12 }}>
         <div className="label">More than one “{artist.name}” on MusicBrainz — which one?</div>
         {mbChoices.map((c) => <button key={c.id} className="btn sm" style={{ margin: 3 }} onClick={() => load(c.id)}>{c.name}{c.disambiguation ? ` (${c.disambiguation})` : ''}{c.country ? ` · ${c.country}` : ''}</button>)}
