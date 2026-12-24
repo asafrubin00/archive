@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Sends Apple Music play counts, album details and covers to Archive, once a day. Reads the Music app; changes nothing on this Mac.
+# Sends Apple Music play counts, album details, playlists and covers to Archive, once a day. Reads the Music app; changes nothing on this Mac.
 # The code it uses is in the Keychain ("Archive Apple Music") and can only send this, never read.
 # Switch off:  launchctl bootout gui/$(id -u)/local.archive.apple-music  then delete the .plist in ~/Library/LaunchAgents
 # "./update.sh try" works everything out without saving.
@@ -21,7 +21,7 @@ HTTP=$(send "$T/body.json"); say "$(jq -c 'if .want then .want |= length else . 
 [[ -n "$TRY" ]] && exit 0
 
 # Covers Archive doesn't have yet, 20 at a time, made small (600 pixels)
-jq -rn --slurpfile l "$T/lib.json" --slurpfile r "$T/reply.json" '($r[0].want // [])[] as [$i, $k] | [$l[0][$i].p[0], $l[0][$i].p[1], $k] | @tsv' > "$T/want.txt"
+jq -rn --slurpfile l "$T/lib.json" --slurpfile r "$T/reply.json" '($r[0].want // [])[] as [$i, $k] | [$l[0].albums[$i].p[0], $l[0].albums[$i].p[1], $k] | @tsv' > "$T/want.txt"
 [[ -s "$T/want.txt" ]] || exit 0
 split -l 20 "$T/want.txt" "$T/part."; SENT=0; BAD=0
 for P in "$T"/part.*; do

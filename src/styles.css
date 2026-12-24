@@ -560,3 +560,23 @@ body.marquee-on, body.marquee-on * { user-select: none !important; cursor: cross
 .deluxe .tracklist { margin-top: 12px; }
 .deluxe-hit { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; }
 @media (max-width: 720px) { .hero > .flip { max-width: 240px; } }
+
+/* ——— Import from Apple Music ——— */
+.ai-short { display: none; }
+.apple-import { flex: none; }
+@media (max-width: 1000px) { .ai-long { display: none; } .ai-short { display: inline; } }
+.ai-list { border: 1px solid var(--line); border-radius: var(--radius-s); max-height: 52vh; overflow-y: auto; }
+.ai-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border-radius: 0; text-align: left; white-space: normal; }
+.ai-row + .ai-row { border-top: 1px solid var(--line); }
+.ai-row.on { background: var(--sunken); }
+.ai-row label { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer; }
+.ai-text { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ai-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.ai-row .select { max-width: 130px; flex: none; }
+.new-version { position: sticky; top: 0; z-index: 30; display: flex; justify-content: center; align-items: center; gap: 12px; padding: 6px 16px; background: var(--accent); color: var(--accent-ink); font-weight: 500; }
+@media (max-width: 640px) {
+  /* The search gets a line of its own, or it's squeezed to nothing */
+  .topbar { flex-wrap: wrap; } .topbar .search { order: 1; flex: 1 0 100%; max-width: none; }
+  .modal .seg { flex-wrap: wrap; }
+  .ai-row { flex-wrap: wrap; row-gap: 2px; } .ai-row label { flex: 1 0 100%; } .ai-row label ~ .select, .ai-row label ~ a { margin-left: 73px; }
+}

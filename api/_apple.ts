@@ -27,8 +27,8 @@ const isSingle = (t: string) => /\s-\ssingle$/i.test(t);
 const group = <T,>(rows: T[], keys: (r: T) => string[]) => { const m = new Map<string, T[]>(); for (const r of rows) for (const k of new Set(keys(r))) { const a = m.get(k); if (a) a.push(r); else m.set(k, [r]); } return m; };
 
 /** Reads what the Mac sent, and refuses anything that isn't the shape expected. */
+const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 export function readAlbums(x: unknown): AppleAlbumIn[] {
-  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
   if (!Array.isArray(x)) throw new Error('Expected a list of albums');
   return x.map((a: { t?: unknown; a?: unknown; s?: unknown; d?: unknown; x?: unknown }) => {
     if (typeof a?.t !== 'string' || typeof a.a !== 'string' || !Array.isArray(a.s)) throw new Error('An album is missing its title, artist or songs');
@@ -37,10 +37,20 @@ export function readAlbums(x: unknown): AppleAlbumIn[] {
   });
 }
 
+/** A playlist: its name, and its songs as [place of the album in the list, place of the song in that album]. */
+export interface ApplePlaylistIn { n: string; s: [number, number][] }
+export function readPlaylists(x: unknown, albums: AppleAlbumIn[]): ApplePlaylistIn[] {
+  return (Array.isArray(x) ? x : []).slice(0, 1000).flatMap((p: { n?: unknown; s?: unknown }) => {
+    if (typeof p?.n !== 'string' || !Array.isArray(p.s)) return [];
+    const s = p.s.slice(0, 5000).map((y: unknown[]): [number, number] => [n(y?.[0]), n(y?.[1])]).filter(([a, i]) => albums[a]?.s[i]);
+    return s.length ? [{ n: p.n.slice(0, 300), s }] : [];
+  });
+}
+
 /** The albums in a library that could be this release, by name alone. */
 export const namedLike = (r: Rel) => (al: AppleAlbumIn) => artistMatch(al.a, r.artist_credit ?? '') && titleScore(al.t, r.title) >= 0.85;
 
-export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Trk[], aliases: { name: string; aliases: string[] }[] = [], guessed?: string[], homes?: (string | null)[]): Row[] {
+export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Trk[], aliases: { name: string; aliases: string[] }[] = [], guessed?: string[], homes?: (string | null)[], within?: (string | null)[]): Row[] {
   const rels = releases.filter((r) => !/stanfield/i.test(r.type));
   const byTitle = group(rels, (r) => [squash(r.title)]);
   const byArtist = group(rels, (r) => creditNames(r.artist_credit ?? ''));
@@ -91,17 +101,20 @@ export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Tr
     if (!rel && (rel = bySongs(al, artist) ?? byName(al))) guessed?.push(`${al.a}: ${al.t} = ${rel.artist_credit}: ${rel.title}`);
     homes?.push(rel?.id ?? null);
     if (rel) {
+      within?.push(null);
       const mine = new Map((tracksOf.get(rel.id) ?? []).map((t) => [squash(t.title), t.id]));
       const r = row(rel.id, rel.id, rel.title, rel.artist_credit ?? al.a);
       for (const s of al.s) count(r, s, mine.get(squash(s[0])));
       continue;
     }
     // A single that's on an album you have counts towards that album
-    const left: AppleSong[] = [];
+    const left: AppleSong[] = []; let on: string | null = null;
     for (const s of al.s) {
       const hit = isSingle(al.t) ? creditNames(artist).map((n) => songsBy(n).get(squash(s[0]))).find(Boolean) : undefined;
+      if (hit) on ??= hit.rel.id;
       if (hit) count(row(hit.rel.id, hit.rel.id, hit.rel.title, hit.rel.artist_credit ?? al.a), s, hit.id); else left.push(s);
     }
+    within?.push(left.length ? null : on);
     if (left.length) { const r = row(`new:${norm(al.a)}|${squash(al.t)}`.slice(0, 300), null, al.t, al.a); for (const s of left) count(r, s); }
   }
   return [...out.values()];

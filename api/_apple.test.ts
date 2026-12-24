@@ -102,6 +102,17 @@ describe('sending it', () => {
     expect((await read({ cover: albumKey(al[0]) })).image).toBe(`data:image/jpeg;base64,${JPG.toString('base64')}`); expect((await read({ cover: '../library' })).status).toBe(404);
     expect((await read({ release: 'a' }, CODE)).status).toBe(401);
   });
+  it('lists everything in short, with playlists, song search and several albums at once', async () => {
+    const albums = [...lib(2), { t: 'Clocking In - Single', a: 'Test Rapper', s: [['Clocking In', 6, 0, 0]] }, { t: 'Unheard Of', a: 'Nobody', d: '2020-05-01', s: [['Zed', 1, 0, 0, 1, 1, 5, 'Guest']] }];
+    await send({ albums, playlists: [{ n: 'Mix', s: [[2, 0], [0, 1], [9, 9]] }, { n: 'Empty', s: [] }] });
+    const get = async (q: Record<string, string>) => (await apple('GET', new URLSearchParams(q), null, 'Bearer signed-in', ENV)).json;
+    expect(await get({ list: '1' })).toMatchObject({ albums: [{ k: albumKey(albums[0]), r: 'a', n: 2, p: 2 }, { o: 'a', p: 6 }, { t: 'Unheard Of', d: '2020-05-01' }], playlists: [{ n: 'Mix', c: 2 }] });
+    expect(await get({ playlist: '0' })).toMatchObject({ n: 'Mix', s: [{ t: 'Zed', a: 'Guest' }, { t: 'Song 1', a: 'Test Rapper' }] });
+    expect(await get({ songs: 'guest zed' })).toMatchObject({ songs: [{ t: 'Zed', al: 'Unheard Of', k: albumKey(albums[2]) }] });
+    expect(await get({ keys: [albums[0], albums[2]].map(albumKey).join(',') })).toMatchObject({ albums: [{ title: 'Night Shift' }, { title: 'Unheard Of' }] });
+    expect((await apple('GET', new URLSearchParams({ list: '1' }), null, CODE, ENV)).status).toBe(401);
+    await send(albums); expect(await get({ list: '1' })).toMatchObject({ playlists: [{ n: 'Mix' }] }); // an older Mac script sends none: keep what's there
+  });
   it('puts songs in order, drops doubles, and copes with files that have no numbers', () => {
     const [al, own] = readAlbums([{ t: 'Two Discs', a: 'Test', d: '2020-05-01', x: 1, s: [['B1', 0, 0, 0, 2, 1, 1000, ''], ['A2', 0, 0, 0, 1, 2, 2000, 'Guest'], ['A1', 0, 0, 0, 1, 1, 0, ''], ['A1', 3, 0, 0, 1, 1, 0, '']] }, { t: 'Mine', a: 'Test', d: '2004-01-01', s: [['One', 0, 0, 0], ['Two', 0, 0, 0]] }]);
     expect(show(al, false)).toMatchObject({ date: '2020-05-01', year: 2020, partial: true, tracks: [{ disc: 1, number: 1, title: 'A1', ms: null }, { number: 2, title: 'A2', artist: 'Guest', ms: 2000 }, { disc: 2, number: 1, title: 'B1' }] });

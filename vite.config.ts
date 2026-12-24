@@ -24,7 +24,11 @@ function devApi(env: Record<string, string>): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+/** version.json says which build is live, so an open tab can tell it's out of date (src/components/NewVersion.tsx). */
+const versionFile = (build: string): Plugin => ({ name: 'version-file', apply: 'build', generateBundle() { this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build }) }); } });
+
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  return { plugins: [react(), devApi(env)] };
+  const build = command === 'build' ? process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? String(Date.now()) : 'dev';
+  return { plugins: [react(), devApi(env), versionFile(build)], define: { __BUILD__: JSON.stringify(build) } };
 });

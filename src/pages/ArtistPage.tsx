@@ -7,7 +7,7 @@ import { usePageState } from '../lib/nav';
 import { fetchMembers, groupMembers, groupsOf, linkMembers, years } from '../lib/members';
 import PeopleInput from '../components/PeopleInput';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AddToList, OldNotes, PageKicker, Cover, fmtDate, LinkIcons, LinksEditor, Modal, MoreMenu, Popover, ReleaseTile } from '../components/ui';
 import { autoLinkArtist } from '../lib/enrich';
 import { parseArtistCredit } from '../lib/importSheet';
@@ -78,7 +78,8 @@ function ArtistView({ id }: { id: string }) {
   const [busy, setBusy] = useState('');
   const [editLinks, setEditLinks] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [disco, setDisco] = useState(false);
+  const [sp, setSp] = useSearchParams(); const disco = sp.has('discography'); // in the address, so other pages can open it
+  const setDisco = (on: boolean) => setSp(on ? { discography: '1' } : {}, { replace: true });
   const [addingRel, setAddingRel] = useState(false);
   const [addTo, setAddTo] = useState<{ id: string; title?: string } | null>(null); // the section whose + was pressed
   const [featBusy, setFeatBusy] = useState(false);
@@ -231,7 +232,7 @@ function ArtistView({ id }: { id: string }) {
         <button className="btn" onClick={() => setAddingRel(true)}>Add a release</button>
         <SelectButton />
         <AddToList type="artist" id={a.id} />
-        <button className="btn" onClick={() => setDisco(true)}>Import discography</button>
+        <button className="btn" onClick={() => setDisco(true)} title="Searches Apple Music’s catalogue and MusicBrainz online">Import discography</button>
         <button className={`btn${deluxe ? ' on' : ''}`} aria-pressed={deluxe} disabled={!deluxes.length} title={deluxes.length ? 'Show every deluxe edition they have under its own heading' : 'No deluxe editions yet'} onClick={() => setDeluxe(!deluxe)}>Deluxe view</button>
         <button className={`btn${details ? ' on' : ''}`} aria-expanded={details} onClick={() => setDetails(!details)}>Details</button>
         {choices.length > 0 && <label className="row group-type"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> Group by type</label>}

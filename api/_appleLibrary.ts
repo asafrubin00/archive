@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { appleName, plainLetters, type AppleAlbumName } from '../src/lib/match.js';
 import { norm } from '../src/lib/util.js';
-import { namedLike, type AppleAlbumIn, type Rel } from './_apple.js';
+import { namedLike, type AppleAlbumIn, type ApplePlaylistIn, type Rel } from './_apple.js';
 import { listSupabase } from './_offsite.js';
 import { whoIs } from './quick.js';
 
@@ -11,13 +11,22 @@ import { whoIs } from './quick.js';
  * It sits in a private Storage bucket called "apple" that only this server can open. Not in the nightly backup: the Mac refills it.
  */
 type Env = Record<string, string | undefined>;
-type Kept = AppleAlbumIn & { /** the release it was matched to */ r?: string };
+type Kept = AppleAlbumIn & { /** the release it was matched to */ r?: string; /** or, for a single, the album here that has the song */ o?: string };
+interface KeptSong { k: string; d: number; n: number; t: string; a: string }
+type KeptList = { n: string; s: KeptSong[] };
+/** One line per album, for "Import from Apple Music": key, title, artist, date, songs, plays, incomplete, its release here, the album here a single is on. */
+export interface LibraryItem { k: string; t: string; a: string; d?: string; n: number; p: number; x?: 1; r?: string; o?: string }
+export interface LibrarySong { k: string; t: string; a: string; al: string; d: number; n: number }
 /** What the app gets to see of an album. */
 export interface LibraryAlbum { key: string; title: string; artist: string; date: string | null; year: number | null; partial: boolean; cover: boolean; tracks: { disc: number; number: number; title: string; artist: string | null; ms: number | null }[] }
 
 const BUCKET = 'apple', MOST_COVERS = 7000; // about 400 MB of the free 1 GB
 const KEY = /^[0-9a-f]{32}$/;
 export const albumKey = (x: AppleAlbumName) => createHash('sha256').update(appleName(x)).digest('hex').slice(0, 32);
+
+const songOf = (al: AppleAlbumIn, s: AppleAlbumIn['s'][number]): KeptSong => ({ k: albumKey(al), d: s[4] || 1, n: s[5] || 0, t: s[0].trim(), a: (s[7] || al.a).trim() });
+const wordsOf = (q: string | null) => norm(plainLetters(q ?? '')).split(' ').filter(Boolean);
+const MOST_ALBUMS = 40;
 
 export function vault(env: Env, owner: string) {
   const url = env.SUPABASE_URL ?? env.VITE_SUPABASE_URL, key = env.SUPABASE_SERVICE_ROLE_KEY; if (!url || !key || !/^[\w-]+$/.test(owner)) return null;
@@ -31,9 +40,13 @@ export function vault(env: Env, owner: string) {
   const have = async () => new Set((await listSupabase(url, h, BUCKET, `${owner}/covers`)).map((p) => p.split('/').pop()!.replace('.jpg', '')));
   return {
     /** Keeps the library, and says which covers aren't here yet: [place in the list, key]. */
-    async saveLibrary(albums: AppleAlbumIn[], homes: (string | null)[]): Promise<[number, string][]> {
-      const kept: Kept[] = albums.map((a, i) => (homes[i] ? { ...a, r: homes[i]! } : a));
+    async saveLibrary(albums: AppleAlbumIn[], homes: (string | null)[], within: (string | null)[] = [], playlists: ApplePlaylistIn[] | null = null): Promise<[number, string][]> {
+      const kept: Kept[] = albums.map((a, i) => (homes[i] ? { ...a, r: homes[i]! } : within[i] ? { ...a, o: within[i]! } : a));
       await put('library.json.gz', gzipSync(JSON.stringify(kept)), 'application/gzip');
+      if (playlists) {
+        const lists: KeptList[] = playlists.map((p) => ({ n: p.n, s: p.s.map(([a, i]) => songOf(albums[a], albums[a].s[i])) }));
+        await put('playlists.json.gz', gzipSync(JSON.stringify(lists)), 'application/gzip');
+      }
       const got = await have(); const want: [number, string][] = [];
       albums.forEach((a, i) => { const k = albumKey(a); if (!got.has(k) && got.size < MOST_COVERS) { got.add(k); want.push([i, k]); } });
       return want;
@@ -47,6 +60,7 @@ export function vault(env: Env, owner: string) {
       return ok.length;
     },
     async library(): Promise<Kept[] | null> { const b = await get('library.json.gz'); return b && JSON.parse(gunzipSync(b).toString('utf8')) as Kept[]; },
+    async playlists(): Promise<KeptList[]> { const b = await get('playlists.json.gz'); return b ? JSON.parse(gunzipSync(b).toString('utf8')) as KeptList[] : []; },
     cover: (k: string) => get(`covers/${k}.jpg`),
     hasCover: async (k: string) => (await fetch(at(`covers/${k}.jpg`), { method: 'HEAD', headers: h })).ok,
   };
@@ -70,8 +84,22 @@ export async function readLibrary(query: URLSearchParams, auth: string | undefin
     const box = vault(env, who.owner); if (!box) return { status: 501, json: { error: 'The server key isn’t set' } };
     const cover = query.get('cover');
     if (cover) { const img = KEY.test(cover) ? await box.cover(cover) : null; return img ? { status: 200, json: { image: `data:image/jpeg;base64,${img.toString('base64')}` } } : { status: 404, json: { error: 'No cover kept for that album' } }; }
-    const all = await box.library(); if (!all) return { status: 200, json: { albums: [] } };
-    const words = norm(plainLetters(query.get('q') ?? '')).split(' ').filter(Boolean); let found: Kept[] = [];
+    const playlist = query.get('playlist');
+    if (playlist) { const p = (await box.playlists())[Number(playlist)]; return p ? { status: 200, json: p } : { status: 404, json: { error: 'That playlist isn’t here any more. Close this and open it again.' } }; }
+    if (query.get('list')) {
+      const [kept, lists] = await Promise.all([box.library(), box.playlists()]);
+      const albums = (kept ?? []).map((a): LibraryItem => ({ k: albumKey(a), t: a.t.trim(), a: a.a.trim(), n: a.s.length, p: a.s.reduce((x, s) => x + s[1], 0), ...(a.d && { d: a.d }), ...(a.x && { x: a.x }), ...(a.r && { r: a.r }), ...(a.o && { o: a.o }) }));
+      return { status: 200, json: { albums, playlists: lists.map((p) => ({ n: p.n, c: p.s.length })) } };
+    }
+    const all = await box.library(); if (!all) return { status: 200, json: { albums: [], songs: [] } };
+    const keys = query.get('keys');
+    if (keys) { const ks = new Set(keys.split(',').slice(0, MOST_ALBUMS)); return { status: 200, json: { albums: all.filter((a) => ks.has(albumKey(a))).map((a) => describe(a, true)) } }; }
+    if (query.get('songs')) {
+      const ws = wordsOf(query.get('songs')); const songs: [number, LibrarySong][] = [];
+      if (ws.length) for (const al of all) for (const s of al.s) { const name = norm(plainLetters(`${s[0]} ${s[7] || al.a}`)); if (ws.every((w) => name.includes(w))) songs.push([s[1], { ...songOf(al, s), al: al.t.trim() }]); }
+      return { status: 200, json: { songs: songs.sort((x, y) => y[0] - x[0]).slice(0, 40).map(([, s]) => s) } };
+    }
+    const words = wordsOf(query.get('q')); let found: Kept[] = [];
     if (words.length) found = all.filter((a) => { const name = norm(plainLetters(`${a.t} ${a.a}`)); return words.every((w) => name.includes(w)); });
     else if (query.get('release')) {
       const r = await fetch(`${who.url}/rest/v1/releases?${new URLSearchParams({ select: 'id,title,type,artist_credit,linked:ext->apple_albums', owner: `eq.${who.owner}`, id: `eq.${query.get('release')}` })}`, { headers: who.headers });

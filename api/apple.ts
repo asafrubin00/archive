@@ -1,17 +1,19 @@
 import { gunzipSync } from 'node:zlib';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { matchLibrary, readAlbums, type Rel, type Trk } from './_apple.js';
+import { matchLibrary, readAlbums, readPlaylists, type Rel, type Trk } from './_apple.js';
 import type { Env } from './ext.js';
 import { whoIs } from './quick.js';
 import { readLibrary, vault } from './_appleLibrary.js';
 
 /*
  * POST /api/apple {gz}   the Mac's Music library (albums → songs, plays, favourites), gzipped and base64'd
+ *      a list of albums, or {albums, playlists}
  *      add ?try=1        works everything out and says how it went, but saves nothing
  * Replaces the apple_music table, and keeps a private copy of the library for "Get from Apple Music" (_appleLibrary.ts).
  * Who's asking is your sign-in, or a code made for this job.
  * POST /api/apple {covers}   covers the last update said were missing
- * GET  /api/apple?release= | ?q= | ?cover=   an album's details or cover, for you when signed in (a code can't read)
+ * GET  /api/apple?release= | ?q= | ?keys= | ?cover=   albums' details, or a cover, for you when signed in (a code can't read)
+ *                 ?list=1 every album in short, and your playlists' names | ?songs= | ?playlist=
  */
 type Json = { status: number; json: unknown };
 const MAX = 60e6;
@@ -23,9 +25,12 @@ export async function apple(method: string, query: URLSearchParams, body: unknow
     const who = await whoIs(auth, env, 'apple'); if (!who) return { status: 401, json: { error: 'Not allowed: this code is wrong or has been switched off' } };
     const box = vault(env, who.owner); const covers = (body as { covers?: unknown } | null)?.covers;
     if (covers) return box ? { status: 200, json: { saved: await box.saveCovers(covers) } } : { status: 501, json: { error: 'Covers need the server key' } };
-    let albums;
-    try { albums = readAlbums(JSON.parse(gunzipSync(Buffer.from(String((body as { gz?: unknown } | null)?.gz ?? ''), 'base64'), { maxOutputLength: MAX }).toString('utf8'))); }
-    catch (e) { return { status: 400, json: { error: `Couldn't read that library: ${(e as Error).message}` } }; }
+    let albums, playlists = null;
+    try {
+      const sent = JSON.parse(gunzipSync(Buffer.from(String((body as { gz?: unknown } | null)?.gz ?? ''), 'base64'), { maxOutputLength: MAX }).toString('utf8')) as unknown;
+      const both = !!sent && !Array.isArray(sent) && typeof sent === 'object' ? sent as { albums?: unknown; playlists?: unknown } : null;
+      albums = readAlbums(both ? both.albums : sent); if (both?.playlists) playlists = readPlaylists(both.playlists, albums);
+    } catch (e) { return { status: 400, json: { error: `Couldn't read that library: ${(e as Error).message}` } }; }
 
     const owner = `eq.${who.owner}`;
     const call = async (table: string, params: Record<string, string>, init: RequestInit = {}) => {
@@ -48,7 +53,7 @@ export async function apple(method: string, query: URLSearchParams, body: unknow
     if (!songs || songs < had / 2) return { status: 409, json: { error: `Only ${songs} songs came through (there were ${had}), so nothing was changed` } };
 
     const [releases, tracks, artists] = await Promise.all([all<Rel>('releases', 'id,title,type,artist_credit,linked:ext->apple_albums'), all<Trk>('tracks', 'id,release_id,title'), all<{ name: string; aliases: string[] }>('artists', 'name,aliases')]);
-    const guessed: string[] = [], homes: (string | null)[] = []; const rows = matchLibrary(albums, releases, tracks, artists, guessed, homes);
+    const guessed: string[] = [], homes: (string | null)[] = [], within: (string | null)[] = []; const rows = matchLibrary(albums, releases, tracks, artists, guessed, homes, within);
     const inArchive = rows.filter((r) => r.release_id), sum = (xs: typeof rows) => xs.reduce((n, r) => n + r.plays, 0);
     const missing = rows.filter((r) => !r.release_id).sort((a, b) => b.plays - a.plays);
     const result = { songs, plays: sum(rows), matched: inArchive.length, matchedPlays: sum(inArchive), missing: missing.length };
@@ -59,7 +64,7 @@ export async function apple(method: string, query: URLSearchParams, body: unknow
     // Albums that have left the library
     await call('apple_music', { owner, synced_at: `lt.${synced_at}` }, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
     // The play counts are in by now: trouble with the copy shouldn't look like trouble with them
-    const want = box ? await box.saveLibrary(albums, homes).catch((e: Error) => { console.error('Keeping the library failed:', e.message); return null; }) : null;
+    const want = box ? await box.saveLibrary(albums, homes, within, playlists).catch((e: Error) => { console.error('Keeping the library failed:', e.message); return null; }) : null;
     return { status: 200, json: { ...result, saved: true, details: !!want, want: want ?? [] } };
   } catch (e) {
     console.error('Apple Music update failed:', (e as Error).message);

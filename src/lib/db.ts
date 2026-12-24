@@ -142,10 +142,12 @@ const cloudAdapter: Adapter = {
     }
   },
   async remove(table, ids) {
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const { error } = await supabase!.from(table).delete().in('id', ids.slice(i, i + CHUNK));
+    // The ids go in the web address, which can only be so long
+    for (let i = 0; i < ids.length; i += 500) await Promise.all([0, 1, 2, 3, 4].map(async (n) => {
+      const part = ids.slice(i + n * 100, i + n * 100 + 100); if (!part.length) return;
+      const { error } = await supabase!.from(table).delete().in('id', part);
       if (error) throw new Error(`Deleting from ${table}: ${error.message}`);
-    }
+    }));
   },
 };
 
