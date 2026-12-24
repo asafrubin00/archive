@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { LibraryAlbum } from '../../api/_appleLibrary';
-import { askApple as ask } from '../lib/appleImport';
+import { askApple as ask, vague } from '../lib/appleImport';
 import { storeImage } from '../lib/images';
 import { useStore } from '../lib/store';
 import type { Release } from '../lib/types';
@@ -19,7 +19,7 @@ export function FromApple({ release: r, trackCount, onClose, onMore }: { release
   const choose = (a: LibraryAlbum | null) => {
     setPick(a); if (!a) return;
     // Only what's missing is ticked: replacing something that's already here is up to you
-    setOn({ cover: a.cover && !r.artwork_url, tracks: !trackCount && !a.partial, date: !r.date && !!(a.date || (!r.year && a.year)) });
+    setOn({ cover: a.cover && !r.artwork_url, tracks: !trackCount && !a.partial, date: (a.exact ? vague(r.date) && a.date !== r.date : !r.date) && !!(a.date || (!r.year && a.year)) });
   };
   useEffect(() => {
     let live = true; const words = q.trim();

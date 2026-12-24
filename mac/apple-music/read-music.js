@@ -1,17 +1,18 @@
-// Reads songs, play counts, favourites, last-played dates, track numbers, lengths, release dates and your playlists from the Music app. Changes nothing.
+// Reads songs, play counts, favourites, last-played dates, track numbers, lengths, release dates (the "sort as" of an album too, where you keep the exact date) and your playlists from the Music app. Changes nothing.
 function run() {
   const app = Application('Music'); const wasOpen = app.running();
   if (!wasOpen) { app.launch(); delay(20); } // give it time to load the library
   const t = app.libraryPlaylists[0].tracks; const get = (k) => t[k]();
   const kind = get('mediaKind'), name = get('name'), artist = get('artist'), albumArtist = get('albumArtist'), album = get('album'), plays = get('playedCount'), played = get('playedDate'), loved = get('favorited');
-  const disc = get('discNumber'), num = get('trackNumber'), of = get('trackCount'), discs = get('discCount'), secs = get('duration'), date = get('releaseDate'), year = get('year'), pid = get('persistentID');
+  const disc = get('discNumber'), num = get('trackNumber'), of = get('trackCount'), discs = get('discCount'), secs = get('duration'), date = get('releaseDate'), year = get('year'), pid = get('persistentID'), sort = get('sortAlbum');
   // If the library changed halfway through, the lists no longer line up
-  if ([artist, albumArtist, album, plays, played, loved, disc, num, of, discs, secs, date, year, pid].some((x) => x.length !== name.length)) throw new Error('the library changed while it was being read');
+  if ([artist, albumArtist, album, plays, played, loved, disc, num, of, discs, secs, date, year, pid, sort].some((x) => x.length !== name.length)) throw new Error('the library changed while it was being read');
   const albums = new Map(), at = new Map();
   for (let i = 0; i < name.length; i++) {
     if (kind[i] !== 'song') continue;
     const by = albumArtist[i] || artist[i] || '', al = album[i] || name[i] || '';
     const k = al + '\n' + by; let a = albums.get(k); if (!a) albums.set(k, a = { i: albums.size, t: al, a: by, s: [], p: [i + 1, pid[i]], days: {}, per: {}, discs: 1 });
+    if (!a.z && /\d{8}/.test(sort[i] || '')) a.z = sort[i];
     at.set(pid[i], [a.i, a.s.length]);
     a.s.push([name[i] || '', plays[i] || 0, loved[i] ? 1 : 0, played[i] ? Math.floor(played[i].getTime() / 1000) : 0, disc[i] || 0, num[i] || 0, Math.round((secs[i] || 0) * 1000), artist[i] && artist[i] !== by ? artist[i] : '']);
     const d = date[i] ? date[i].toISOString().slice(0, 10) : year[i] > 1000 ? String(year[i]) : ''; if (d) a.days[d] = (a.days[d] || 0) + 1;

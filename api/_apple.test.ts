@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { matchLibrary, readAlbums, type AppleAlbumIn } from './_apple';
+import { matchLibrary, readAlbums, sortDate, type AppleAlbumIn } from './_apple';
 import { apple } from './apple';
 import { albumKey, describe as show } from './_appleLibrary';
 
@@ -39,6 +39,11 @@ describe('lining up the library', () => {
     const more = [...rels, { ...REL('z', 'Something Else', 'Nobody Here'), linked: [{ a: 'Test Rapper', t: 'Night Shift' }] }];
     const r = matchLibrary([{ t: 'Night Shift', a: 'Test Rapper', s: [['Clocking In', 5, 0, 0]] }, { t: 'Night Shift (Deluxe)', a: 'Test Rapper', s: [['X', 3, 0, 0]] }], more, trks);
     expect(r.map((x) => [x.id, x.plays])).toEqual([['z', 5], ['d', 3]]);
+  });
+  it('reads your exact date and the single mark from "sort as", and ignores anything else there', () => {
+    expect(['20151231', 'L - 20150705', '20051232', 'L - 20150230', 'Bompilation', '2015', 'Best of 20151231', '', null].map(sortDate)).toEqual([{ d: '2015-12-31', e: 1 }, { d: '2015-07-05', e: 1, l: 1 }, {}, { l: 1 }, {}, {}, {}, {}, {}]);
+    const s = [['One', 0, 0, 0]]; const [mine, apples] = readAlbums([{ t: 'A', a: 'B', d: '2016-02-02', z: '20150101', s }, { t: 'A', a: 'B', d: '2005-02-02', z: '20051232', s }]);
+    expect([mine.d, mine.e, show(mine, true).date, apples.d, apples.e]).toEqual(['2015-01-01', 1, '2015-01-01', '2005-02-02', undefined]);
   });
   it('refuses the wrong shape', () => { for (const x of [null, {}, [{ t: 1 }], [{ t: 'a', a: 'b' }]]) expect(() => readAlbums(x)).toThrow(); });
 });

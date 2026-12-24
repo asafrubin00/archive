@@ -7,8 +7,8 @@ import { norm } from '../src/lib/util.js';
  */
 /** [title, plays, favourite 0/1, last played (seconds since 1970, 0 = never), disc, number, length in ms, artist if not the album's] */
 export type AppleSong = [string, number, number, number, number?, number?, number?, string?];
-/** d: release date (or just the year) · x: not all of the album is in your library */
-export interface AppleAlbumIn { t: string; a: string; s: AppleSong[]; d?: string; x?: 1 }
+/** d: release date (or just the year) · e: that date is your own, from the album's "sort as" · l: you've marked it a single there · x: not all of the album is in your library */
+export interface AppleAlbumIn { t: string; a: string; s: AppleSong[]; d?: string; e?: 1; l?: 1; x?: 1 }
 export interface Rel { id: string; title: string; type: string; artist_credit?: string | null; /** albums in the Music app you've said are this release */ linked?: AppleAlbumName[] | null }
 export interface Trk { id: string; release_id?: string | null; title: string }
 export interface Row { id: string; release_id: string | null; title: string; artist: string; plays: number; songs: number; loved: number; last_played: string | null; tracks: Record<string, [number, number, number]> }
@@ -23,17 +23,23 @@ const creditNames = (s: string) => namesIn(plainLetters(s));
 const artistMatch = (x: string, y: string) => sameArtist(plainLetters(x), plainLetters(y));
 /** A title boiled down for comparing. */
 const squash = (t: string) => norm(plain(cleanTitle(t))).replace(/\s+/g, '').replace(/^the(?=.)/, '') || t.trim().toLowerCase();
-const isSingle = (t: string) => /\s-\ssingle$/i.test(t);
+const isSingle = (al: AppleAlbumIn) => !!al.l || /\s-\ssingle$/i.test(al.t);
 const group = <T,>(rows: T[], keys: (r: T) => string[]) => { const m = new Map<string, T[]>(); for (const r of rows) for (const k of new Set(keys(r))) { const a = m.get(k); if (a) a.push(r); else m.set(k, [r]); } return m; };
 
 /** Reads what the Mac sent, and refuses anything that isn't the shape expected. */
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+/** Your own note of the exact date, in an album's "sort as": "20151231", or "L - 20150705" for a single. Anything else there is ignored. */
+export function sortDate(x: unknown): { d?: string; e?: 1; l?: 1 } {
+  const m = /^\s*(L\s*-\s*)?(\d{4})(\d\d)(\d\d)\s*$/i.exec(typeof x === 'string' ? x : ''); if (!m) return {};
+  const d = `${m[2]}-${m[3]}-${m[4]}`; const t = Date.parse(`${d}T00:00:00Z`); const real = !Number.isNaN(t) && new Date(t).toISOString().startsWith(d) && Number(m[2]) >= 1900 && t < Date.now() + 3 * 365 * 864e5;
+  return { ...(real ? { d, e: 1 as const } : {}), ...(m[1] ? { l: 1 as const } : {}) };
+}
 export function readAlbums(x: unknown): AppleAlbumIn[] {
   if (!Array.isArray(x)) throw new Error('Expected a list of albums');
-  return x.map((a: { t?: unknown; a?: unknown; s?: unknown; d?: unknown; x?: unknown }) => {
+  return x.map((a: { t?: unknown; a?: unknown; s?: unknown; d?: unknown; x?: unknown; z?: unknown }) => {
     if (typeof a?.t !== 'string' || typeof a.a !== 'string' || !Array.isArray(a.s)) throw new Error('An album is missing its title, artist or songs');
     return { t: a.t.slice(0, 500), a: a.a.slice(0, 500), s: a.s.map((s: unknown[]): AppleSong => [String(s?.[0] ?? '').slice(0, 500), n(s?.[1]), s?.[2] ? 1 : 0, n(s?.[3]), n(s?.[4]), n(s?.[5]), n(s?.[6]), String(s?.[7] ?? '').slice(0, 500)]),
-      ...(/^\d{4}(-\d\d-\d\d)?$/.test(String(a.d ?? '')) ? { d: String(a.d) } : {}), ...(a.x ? { x: 1 as const } : {}) };
+      ...(/^\d{4}(-\d\d-\d\d)?$/.test(String(a.d ?? '')) ? { d: String(a.d) } : {}), ...sortDate(a.z), ...(a.x ? { x: 1 as const } : {}) };
   });
 }
 
@@ -110,7 +116,7 @@ export function matchLibrary(albums: AppleAlbumIn[], releases: Rel[], tracks: Tr
     // A single that's on an album you have counts towards that album
     const left: AppleSong[] = []; let on: string | null = null;
     for (const s of al.s) {
-      const hit = isSingle(al.t) ? creditNames(artist).map((n) => songsBy(n).get(squash(s[0]))).find(Boolean) : undefined;
+      const hit = isSingle(al) ? creditNames(artist).map((n) => songsBy(n).get(squash(s[0]))).find(Boolean) : undefined;
       if (hit) on ??= hit.rel.id;
       if (hit) count(row(hit.rel.id, hit.rel.id, hit.rel.title, hit.rel.artist_credit ?? al.a), s, hit.id); else left.push(s);
     }
