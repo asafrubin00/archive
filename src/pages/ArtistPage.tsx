@@ -135,7 +135,7 @@ function ArtistView({ id }: { id: string }) {
   const byHeading = new Map<string, Release[]>();
   for (const r of sorted) {
     if (r.type === 'Deluxe' || Object.values(LISTS).includes(r.type)) continue;
-    const k = grouped ? headingOf(r.type) : 'All releases';
+    const k = headingOf(r.type);
     (byHeading.get(k) ?? byHeading.set(k, []).get(k)!).push(r);
   }
   const listed = (type: string) => sorted.filter((r) => r.type === type);
@@ -154,9 +154,11 @@ function ArtistView({ id }: { id: string }) {
 
   // Every section on the page, in its usual order. Dragging changes the order only until you next open the page.
   type Sec = { id: string; name: string; covers?: Release[]; list?: { id: string; rows: CreditRow[]; onOpen?: () => void }; node?: React.ReactNode };
-  const headings = grouped ? [...COVERS.map(([n]) => n), ...customTypes(discog), 'Other'] : ['All releases'];
+  const headings = [...COVERS.map(([n]) => n), ...customTypes(discog), 'Other'];
+  const types = headings.filter((n) => byHeading.has(n)); // what the types drop-down can hide, besides the sections further down
   const usual: Sec[] = [
-    ...headings.map((n): Sec => ({ id: n, name: n, covers: byHeading.get(n) })),
+    ...(grouped ? headings.map((n): Sec => ({ id: n, name: n, covers: byHeading.get(n) }))
+      : [{ id: 'All releases', name: 'All releases', covers: inOrder(types.filter((n) => !hidden.includes(n)).flatMap((n) => byHeading.get(n)!)) }]),
     { id: 'Stanfield', name: 'Stanfield', covers: inOrder(stanfield) },
     { id: 'Production', name: 'Production', list: { id: 'production', rows: prodRows } },
     { id: 'Executive producer', name: 'Executive producer', covers: inOrder(exec) },
@@ -175,7 +177,9 @@ function ArtistView({ id }: { id: string }) {
   const usualIds = there.map((s) => s.id);
   const ids = arrange(usualIds, order);
   const everySection = ids.map((x) => there.find((s) => s.id === x)!);
-  const sections = grouped ? everySection.filter((s) => !hidden.includes(s.id)) : everySection;
+  const sections = everySection.filter((s) => !hidden.includes(s.id));
+  // The same choices whether or not the page is grouped, so ticking Group by type never changes what you see
+  const choices = [...types.map((n) => ({ id: n, name: n, n: byHeading.get(n)!.length })), ...there.filter((s) => !headings.includes(s.id) && s.id !== 'All releases').map((s) => ({ id: s.id, name: s.name, n: s.covers?.length ?? s.list?.rows.length }))];
   const moved = ids.join('|') !== usualIds.join('|');
   const pickAll: Item[] = sections.flatMap((s) => [...(s.covers ?? []).map((r) => ({ type: 'release' as const, id: r.id })), ...(s.list?.rows ?? []).map(rowItem)])
     .filter((x, i, arr) => arr.findIndex((y) => y.type === x.type && y.id === x.id) === i);
@@ -230,8 +234,8 @@ function ArtistView({ id }: { id: string }) {
         <button className="btn" onClick={() => setDisco(true)}>Import discography</button>
         <button className={`btn${deluxe ? ' on' : ''}`} aria-pressed={deluxe} disabled={!deluxes.length} title={deluxes.length ? 'Show every deluxe edition they have under its own heading' : 'No deluxe editions yet'} onClick={() => setDeluxe(!deluxe)}>Deluxe view</button>
         <button className={`btn${details ? ' on' : ''}`} aria-expanded={details} onClick={() => setDetails(!details)}>Details</button>
-        {there.length > 0 && <label className="row group-type"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> Group by type</label>}
-        {grouped && there.length > 1 && <TypePicker names={everySection.map((s) => ({ id: s.id, name: s.name, n: showCounts ? s.covers?.length ?? s.list?.rows.length : undefined }))} hidden={hidden.filter((h) => there.some((s) => s.id === h))} onChange={setHidden} />}
+        {choices.length > 0 && <label className="row group-type"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> Group by type</label>}
+        {choices.length > 0 && <TypePicker names={showCounts ? choices : choices.map((c) => ({ ...c, n: undefined }))} hidden={hidden.filter((h) => choices.some((c) => c.id === h))} onChange={setHidden} />}
         {details && <MoreMenu>
         <button className="btn" disabled={!!busy} onClick={quickLink}>Find links &amp; photo</button>
         <button className="btn" disabled={!discog.some((r) => !r.links.apple)} onClick={() => { linkQueue.add('release', discog.filter((r) => !r.links.apple || !r.artwork_url).map((r) => r.id)); say('Linking releases in the background'); }}>Link all releases</button>
@@ -269,7 +273,7 @@ function ArtistView({ id }: { id: string }) {
           </>}
           {!discog.length && <div className="empty">No releases yet. <br /><button className="btn" onClick={() => setDisco(true)}>Import discography</button></div>}
           {discog.length > 0 && !deluxe && discog.every((r) => r.type === 'Deluxe') && <div className="empty">Only deluxe editions here. <button className="btn" onClick={() => setDeluxe(true)}>Deluxe view</button></div>}
-          {there.length > 0 && !sections.length && <div className="empty">Every type is hidden. <button className="btn" onClick={() => setHidden([])}>Show all</button></div>}
+          {choices.length > 0 && !sections.length && <div className="empty">Every type is hidden. <button className="btn" onClick={() => setHidden([])}>Show all</button></div>}
           <div className={sections.length > 1 ? 'artist-body' : undefined}>
             {sections.length > 1 && <SectionNav sections={sections} onOrder={setOrder} onReset={moved ? () => setOrder(null) : undefined} />}
             <div className="artist-secs">{sections.map((s) => { const picks = s.covers?.map((r) => ({ type: 'release' as const, id: r.id })) ?? []; return (
