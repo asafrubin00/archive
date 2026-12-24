@@ -10,6 +10,16 @@ export function dice(a: string, b: string) {
   for (let i = 0; i < b.length - 1; i++) { const g = b.slice(i, i + 2); const n = grams.get(g) ?? 0; if (n) { hit++; grams.set(g, n - 1); } }
   return (2 * hit) / (a.length + b.length - 2);
 }
+const LETTER: Record<string, string> = { $: 's', '!': 'i', '@': 'a', '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't' };
+/** Letters written as signs or numbers, read as the letters: "RICH $LAVE" → "RICH sLAVE", "A$AP" → "AsAP", "TRIF3CTA" → "TRIFeCTA". */
+export const plainLetters = (t: string) => {
+  let out = ''; const letter = (c = '') => /\p{L}/u.test(c);
+  for (let i = 0; i < t.length; i++) { const before = letter(out.slice(-1)), after = letter(t[i + 1]); out += t[i] in LETTER && (t[i] === '$' ? before || after : before && after) ? LETTER[t[i]] : t[i]; }
+  return out;
+};
+/** An album exactly as the Music app names it: how a link you make by hand is remembered (releases.ext.apple_albums). */
+export interface AppleAlbumName { a: string; t: string }
+export const appleName = (x: AppleAlbumName) => `${x.a}|${x.t}`.trim().toLowerCase();
 export const stripSuffix = (t: string) => t.replace(/\s*-\s*(single|ep)$/i, '').replace(/\s*[([](deluxe|explicit|remaster(ed)?|expanded)[^)\]]*[)\]]/gi, '').trim();
 // Edition tags that don't change which album it is…
 const EDITION = /\b(deluxe|expanded|remaster(ed)?|anniversary|special|bonus|explicit|collector'?s?|platinum|reissue|edition|super|complete|uncut|bonus tracks?)\b/i;

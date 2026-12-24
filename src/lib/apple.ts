@@ -1,12 +1,15 @@
 import { get } from 'idb-keyval';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { mode, supabase } from './db';
 import { editionsOf, hasOwnTile } from './editions';
-import { norm, releaseArtists, type Index } from './store';
+import { appleName, type AppleAlbumName } from './match';
+import { norm, releaseArtists, useStore, type Index } from './store';
 import type { Release } from './types';
+import { now } from './util';
 
 /*
  * What you've played in Apple Music, as last sent by the Mac (api/apple.ts). Read only: nothing here is ever edited.
+ * Links you make by hand are kept on the release (ext.apple_albums), so every update from the Mac follows them.
  * If the table isn't there, or nothing has been sent yet, there are simply no play counts.
  */
 export interface AppleRow { id: string; release_id: string | null; title: string; artist: string; plays: number; songs: number; loved: number; last_played: string | null; synced_at?: string }
@@ -26,8 +29,42 @@ async function readAll(): Promise<AppleRow[]> {
 let loading: Promise<AppleRow[]> | null = null; let ready: AppleRow[] | null = null;
 const NONE: AppleRow[] = [];
 
+/** The albums in the Music app you've linked to this release by hand. */
+export const linkedAlbums = (r: Release) => (Array.isArray(r.ext.apple_albums) ? r.ext.apple_albums as AppleAlbumName[] : []);
+
+/** Counts a linked album towards its release straight away, instead of from the next update. */
+export function withLinks(rows: AppleRow[], releases: Release[]): AppleRow[] {
+  const to = new Map<string, Release>(); for (const r of releases) for (const x of linkedAlbums(r)) to.set(appleName(x), r);
+  if (!to.size) return rows;
+  const out: AppleRow[] = []; const extra = new Map<string, AppleRow[]>(); const byId = new Map(releases.map((r) => [r.id, r]));
+  for (const row of rows) {
+    const r = row.release_id ? undefined : to.get(appleName({ a: row.artist, t: row.title }));
+    if (r) extra.set(r.id, [...(extra.get(r.id) ?? []), row]); else out.push(row);
+  }
+  const add = (x: AppleRow, y: AppleRow): AppleRow => ({ ...x, plays: x.plays + y.plays, songs: x.songs + y.songs, loved: x.loved + y.loved, last_played: [x.last_played, y.last_played].filter(Boolean).sort().pop() ?? null });
+  const done = out.map((x) => { const more = x.release_id && extra.get(x.release_id); if (!more) return x; extra.delete(x.release_id!); return more.reduce(add, x); });
+  for (const [id, more] of extra) { const r = byId.get(id)!; const sum = more.reduce(add); done.push({ ...sum, id, release_id: id, title: r.title, artist: r.artist_credit ?? sum.artist }); }
+  return done;
+}
+
+/** Link an album in the Music app to a release here, or take the link away again. Gives back the releases as they were, for Undo. */
+export function useAppleLink() {
+  const { data, upsert } = useStore();
+  return useCallback(async (album: AppleAlbumName, to: Release | null) => {
+    const k = appleName(album); const changed: Release[] = [];
+    for (const r of data.releases) {
+      const had = linkedAlbums(r); const rest = had.filter((x) => appleName(x) !== k);
+      const next = r.id === to?.id ? [...rest, { a: album.a, t: album.t }] : rest;
+      if (next.length !== had.length) changed.push({ ...r, ext: { ...r.ext, apple_albums: next.length ? next : undefined }, updated_at: now() });
+    }
+    if (changed.length) await upsert('releases', changed);
+    const ids = new Set(changed.map((r) => r.id)); return data.releases.filter((r) => ids.has(r.id));
+  }, [data.releases, upsert]);
+}
+
 export function useApple(): { rows: AppleRow[]; loaded: boolean; of: Map<string, AppleRow> } {
-  const [rows, setRows] = useState(ready);
+  const { data: { releases } } = useStore();
+  const [sent, setRows] = useState(ready);
   useEffect(() => {
     if (ready) return;
     let live = true;
@@ -35,6 +72,7 @@ export function useApple(): { rows: AppleRow[]; loaded: boolean; of: Map<string,
     void loading.then((x) => { if (loading) ready = x; if (live) setRows(x); });
     return () => { live = false; };
   }, []);
+  const rows = useMemo(() => sent && withLinks(sent, releases), [sent, releases]);
   const of = useMemo(() => new Map((rows ?? NONE).filter((r) => r.release_id).map((r) => [r.release_id!, r])), [rows]);
   return { rows: rows ?? NONE, loaded: !!rows, of };
 }

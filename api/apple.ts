@@ -40,7 +40,7 @@ export async function apple(method: string, query: URLSearchParams, body: unknow
     // The Music app can hand over next to nothing while it's still opening or signed out: keep what's here
     if (!songs || songs < had / 2) return { status: 409, json: { error: `Only ${songs} songs came through (there were ${had}), so nothing was changed` } };
 
-    const [releases, tracks, artists] = await Promise.all([all<Rel>('releases', 'id,title,type,artist_credit'), all<Trk>('tracks', 'id,release_id,title'), all<{ name: string; aliases: string[] }>('artists', 'name,aliases')]);
+    const [releases, tracks, artists] = await Promise.all([all<Rel>('releases', 'id,title,type,artist_credit,linked:ext->apple_albums'), all<Trk>('tracks', 'id,release_id,title'), all<{ name: string; aliases: string[] }>('artists', 'name,aliases')]);
     const guessed: string[] = []; const rows = matchLibrary(albums, releases, tracks, artists, guessed);
     const inArchive = rows.filter((r) => r.release_id), sum = (xs: typeof rows) => xs.reduce((n, r) => n + r.plays, 0);
     const missing = rows.filter((r) => !r.release_id).sort((a, b) => b.plays - a.plays);
