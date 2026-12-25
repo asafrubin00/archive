@@ -5,7 +5,7 @@ import ExportDialog from '../components/ExportDialog';
 import BulkBar from '../components/BulkBar';
 import { PickTile, SelectButton, SelectionProvider } from '../components/Select';
 import { criticScore } from '../lib/critics';
-import { useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { MultiSelect, RatingSelect, ratingMatches, SortSelect, usePref } from '../components/controls';
 import { MoreMenu, ReleaseTile } from '../components/ui';
 import { ReleaseTable, ViewSwitch } from '../components/ReleaseTable';
@@ -13,10 +13,14 @@ import { norm, useStore } from '../lib/store';
 import { RELEASE_TYPES } from '../lib/types';
 import { ReleaseForm } from './ReleasePage';
 import { usePageState } from '../lib/nav';
+import { isUpcoming as notOutYet, typePlural } from '../lib/library';
 
 const PAGE = 120;
 
-export default function Library() {
+/** One release type on its own (Albums, Mixtapes…): the whole Library page, holding only that type. */
+export function LibraryType() { const { type = '' } = useParams(); return <Library key={type} only={type} />; }
+
+export default function Library({ only }: { only?: string }) {
   const st0 = useStore(); const { data, ix } = st0;
   const live = useRef(st0); live.current = st0;
   const [exporting, setExporting] = useState(false);
@@ -26,7 +30,7 @@ export default function Library() {
   const [filters, setFilters] = usePageState('filters', false); // hidden each time you open the page
   const get = (k: string) => sp.get(k) ?? '';
   const set = (k: string, v: string | null) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); setShown(PAGE); };
-  const types = get('type') ? get('type').split(',') : [];
+  const types = only ? [only] : get('type') ? get('type').split(',') : [];
   const [prefView, setPrefView] = usePref<string>('library.view', 'grid'); const view = get('view') || prefView; // a link can ask for one, without changing yours
   const sort = get('sort') || 'date-desc';
   const rev = get('rev') === '1';
@@ -59,8 +63,7 @@ export default function Library() {
     const fav = get('fav') === '1', reviewed = get('reviewed') === '1', linked = get('linked');
     const today = new Date().toISOString().slice(0, 10);
     const when = get('when') || 'released';
-    const thisYear = new Date().getFullYear();
-    const isUpcoming = (r: typeof data.releases[0]) => (r.date ? r.date > today : !!r.year && r.year > thisYear);
+    const isUpcoming = (r: typeof data.releases[0]) => notOutYet(r, today);
     const crit = get('critics');
     const pk = (id: string) => criticScore(ix.scoresByRelease.get(id), 'p4k')?.score ?? null;
     const fz = (id: string) => criticScore(ix.scoresByRelease.get(id), 'drop')?.score ?? null;
@@ -109,7 +112,7 @@ export default function Library() {
     const has = (r: typeof out[0]) => (sort === 'rating' ? rv(r.id) > 0 : sort === 'plays' ? !!plays?.get(r.id) : sort === 'p4k' ? pk(r.id) != null : sort === 'drop' ? fz(r.id) != null : sort.startsWith('date') ? !!(r.date || r.year) : true);
     return [...out.filter(has).reverse(), ...out.filter((r) => !has(r))];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.releases, ix, sp, producersByRelease, plays]);
+  }, [data.releases, ix, sp, only, producersByRelease, plays]);
 
   // Bulk edit: Select (or ⌘/Ctrl-click), tick, shift-click for a range, act from the bar at the bottom
   const items = useMemo(() => rows.map((r) => ({ type: 'release' as const, id: r.id })), [rows]);
@@ -121,7 +124,7 @@ export default function Library() {
     <SelectionProvider all={items}>
     <div>
       <div className="row" style={{ marginBottom: 20 }}>
-        <h1 className="h-page">Library</h1><span className="spacer" />
+        <h1 className="h-page">{only ? typePlural(only) : 'Library'}</h1><span className="spacer" />
         <button className="btn" onClick={() => setAdding(true)}>Add a release by hand</button>
         <MoreMenu><button className="btn" onClick={() => setExporting(true)}>Export to Excel…</button><button className="btn" onClick={async () => { const res = await linkEditions(() => live.current); live.current.say(res.linked ? `Linked ${res.linked} edition${res.linked === 1 ? '' : 's'} to their originals (${res.folded} folded in)${res.unmatched ? `; ${res.unmatched} had no original in your library` : ''}` : 'No new editions to link'); }}>Link deluxe editions to their originals</button></MoreMenu>
       </div>
@@ -141,8 +144,8 @@ export default function Library() {
           </div>
           {filters && <div id="library-filters" className="filter-bar panel" aria-label="Filters">
             <label><span className="label">Title, artist or label</span><input className="input" style={{ width: '100%' }} value={get('q')} onChange={(e) => set('q', e.target.value)} placeholder="Search…" /></label>
-            <div><span className="label">Type</span>
-              <MultiSelect label="Types" options={presentTypes} value={types} counts={typeCounts} onChange={(v) => set('type', v.join(',') || null)} /></div>
+            {!only && <div><span className="label">Type</span>
+              <MultiSelect label="Types" options={presentTypes} value={types} counts={typeCounts} onChange={(v) => set('type', v.join(',') || null)} /></div>}
             <label><span className="label">Decade</span><select className="select" style={{ width: '100%' }} value={get('decade')} onChange={(e) => set('decade', e.target.value)}>
               <option value="">Any</option>{decades.map((d) => <option key={d} value={d}>{d}s</option>)}</select></label>
             <div><span className="label">Years</span><div className="row" style={{ flexWrap: 'nowrap' }}>

@@ -49,6 +49,11 @@ img { display: block; }
 .nav a.active { background: var(--surface); color: var(--accent); }
 .nav .count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .nav a.active .count { color: inherit; opacity: .7; }
+.nav-top { position: relative; }
+.nav-toggle { position: absolute; top: 0; bottom: 0; left: 4.3em; width: 34px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+.nav-toggle:hover { color: var(--ink); }
+.nav-sub { margin-left: 14px; padding-left: 5px; border-left: 1px solid var(--line); }
+.nav-sub a { padding-block: 3px; font-size: 13px; }
 .nav-sep { height: 1px; background: var(--line); margin: 10px 6px; }
 .main { min-width: 0; }
 .topbar { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding: 7px 20px; display: flex; gap: 10px; align-items: center; }

@@ -21,7 +21,8 @@ import Charts from './pages/Charts';
 import Concerts from './pages/Concerts';
 import Find from './pages/Find';
 import Listening from './pages/Listening';
-import Library from './pages/Library';
+import Library, { LibraryType } from './pages/Library';
+import LibraryNav from './components/LibraryNav';
 import ListPage, { Lists } from './pages/Lists';
 import ReleasePage from './pages/ReleasePage';
 import Review, { needsReview } from './pages/Review';
@@ -141,7 +142,7 @@ function Shell() {
   const artistsShown = useMemo(() => data.artists.filter((a) => shownInArtists(ix, a)).length, [data.artists, ix]);
   const toReview = useMemo(() => { const t = new Date().toISOString().slice(0, 10); return data.releases.filter((r) => needsReview(r, t)).length; }, [data.releases]);
   const nav: [string, string, number | null][] = [
-    ['/library', 'Library', data.releases.length], ['/artists', 'Artists', artistsShown],
+    ['/artists', 'Artists', artistsShown],
     ['/producers', 'Producers', producers], ['/labels', 'Labels', data.labels.length], ['/lists', 'Lists', data.lists.filter((l) => l.kind !== 'folder').length], ['/charts', 'Charts', null], ['/listening', 'Listening', null],
     ['/concerts', 'Concerts', data.concerts.length],
   ];
@@ -151,6 +152,7 @@ function Shell() {
         <Link to="/library" className="brand" aria-label="Archive"><img src="/logo.svg" alt="" /><span className="brand-name">Archive</span></Link>
         <div className="sections"><Link className={media ? undefined : 'on'} to="/library">Music</Link><a href="https://archives-sand.vercel.app" title="Moving in soon">Books</a>{KIND_LIST.map((k) => <Link key={k} className={media === k ? 'on' : undefined} to={KINDS[k].path}>{KINDS[k].label}</Link>)}</div>
         {media ? <MediaNav kind={media} /> : <nav className="nav">
+          <LibraryNav />
           {nav.map(([to, label, n]) => <NavLink key={to} to={to} end={to === '/'}>{label}{n !== null && <span className="count">{n.toLocaleString()}</span>}</NavLink>)}
           <div className="nav-sep" />
           <NavLink to="/find">Find &amp; add music</NavLink>
@@ -177,6 +179,7 @@ function Shell() {
             <Routes>
               <Route path="/" element={<Navigate to="/library" replace />} />
               <Route path="/library" element={<Library />} />
+              <Route path="/library/type/:type" element={<LibraryType />} />
               <Route path="/artists" element={<Artists producers={false} />} />
               <Route path="/artists/tidy" element={<TidyArtists />} />
               <Route path="/import-reviews" element={<ReviewImport />} />
