@@ -40,10 +40,10 @@ Without Supabase configured, the app runs in browser-only mode (IndexedDB). That
 
 ## Backups
 
-`api/backup.ts` runs every night at 03:30 UTC. It saves every table to the private `backups` folder in Supabase (30 kept), then adds a second copy to a private Google Cloud Storage bucket, with any new images. The live project can add and read files there but not change or delete them. Google removes data copies after 120 days; images stay.
+`api/backup.ts` runs every night at 03:30 UTC. It saves every table to the private `backups` folder in Supabase (30 kept), then adds a second copy to a private Google Cloud Storage bucket, with any new images and any new pictures from Mission Control's boxes. The live project can add and read files there but not change or delete them. Google removes data copies after 120 days; images and pictures stay.
 
 - Settings: `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, and for the second copy `BACKUP_BUCKET` and `BACKUP_IDENTITY` (neither is a secret). No Google key exists.
-- To restore: `gcloud storage cp -r gs://BUCKET/images .` for images, and the newest `data/archive-….json.gz` for the tables (`tables` holds one list of rows per table).
+- To restore: `gcloud storage cp -r gs://BUCKET/images .` for images, the same with `mc-pictures` for Mission Control's pictures, and the newest `data/archive-….json.gz` for the tables (`tables` holds one list of rows per table).
 
 ## Add from anywhere
 
