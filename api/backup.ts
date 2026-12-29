@@ -16,6 +16,9 @@ const ORDER: Record<string, string> = { apple_music: 'owner,id', mc_rows: 'owner
 /** Newer tables: left out, rather than stopping the whole backup, until their setup SQL has been run. */
 const OPTIONAL = new Set(['md_items', 'md_log', 'md_lists', 'md_list_items', 'apple_music', 'mc_rows', 'mc_history', 'mc_calendar']);
 const KEEP = 30;
+/** The free database gives up on slow reads after 8 seconds, so only a few tables are read at a time and a failed read is tried again. */
+const AT_ONCE = 3; const TRIES = 4;
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const env = process.env;
@@ -26,17 +29,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const h: Record<string, string> = key.startsWith('eyJ') ? { apikey: key, Authorization: `Bearer ${key}` } : { apikey: key };
 
   const data: Record<string, unknown[]> = {};
-  await Promise.all(TABLES.map(async (t) => {
+  const read = async (t: string) => {
     const rows: unknown[] = [];
     for (let from = 0; ; from += 1000) {
-      const r = await fetch(`${url}/rest/v1/${t}?select=*&order=${ORDER[t] ?? 'id'}`, { headers: { ...h, Range: `${from}-${from + 999}` } });
+      const get = () => fetch(`${url}/rest/v1/${t}?select=*&order=${ORDER[t] ?? 'id'}`, { headers: { ...h, Range: `${from}-${from + 999}` } });
+      let r = await get();
+      for (let n = 1; r.status >= 500 && n < TRIES; n++) { await wait(1000 * n); r = await get(); }
       if (r.status === 404 && OPTIONAL.has(t)) return;
       if (!r.ok) throw new Error(`Reading ${t}: ${r.status}`);
       const page = (await r.json()) as unknown[];
       rows.push(...page); if (page.length < 1000) break;
     }
     data[t] = rows;
-  })).catch((e) => { res.status(502).json({ error: (e as Error).message }); });
+  };
+  const left = [...TABLES];
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let t = left.shift(); t; t = left.shift()) await read(t); })).catch((e) => { console.error('Backup failed:', (e as Error).message); res.status(502).json({ error: (e as Error).message }); });
   if (res.headersSent) return;
   if (!data.releases?.length) return res.status(500).json({ error: 'Read 0 releases: the key is not a server key' });
 
