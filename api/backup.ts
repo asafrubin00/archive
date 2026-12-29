@@ -9,11 +9,12 @@ import { copyOffsite } from './_offsite.js';
 const TABLES = ['artists', 'releases', 'tracks', 'credits', 'annotations', 'critic_scores', 'lists', 'list_items', 'concerts', 'labels', 'release_labels', 'artist_labels',
   'bk_books', 'bk_authors', 'bk_book_authors', 'bk_series', 'bk_tags', 'bk_book_tags', 'bk_lists', 'bk_list_items', 'bk_reading_state', 'bk_annotations', 'bk_fields', 'bk_settings', 'bk_cache',
   'md_items', 'md_log', 'md_lists', 'md_list_items',
-  'mc_rows', 'mc_history']; // Mission Control, a separate app that shares this database
+  'apple_music', // Apple Music play counts
+  'mc_rows', 'mc_history', 'mc_calendar']; // Mission Control, a separate app that shares this database
 /** Tables without an id that is unique on its own. */
-const ORDER: Record<string, string> = { mc_rows: 'owner,id', mc_history: 'n' };
+const ORDER: Record<string, string> = { apple_music: 'owner,id', mc_rows: 'owner,id', mc_history: 'n', mc_calendar: 'owner' };
 /** Newer tables: left out, rather than stopping the whole backup, until their setup SQL has been run. */
-const OPTIONAL = new Set(['md_items', 'md_log', 'md_lists', 'md_list_items', 'mc_rows', 'mc_history']);
+const OPTIONAL = new Set(['md_items', 'md_log', 'md_lists', 'md_list_items', 'apple_music', 'mc_rows', 'mc_history', 'mc_calendar']);
 const KEEP = 30;
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
