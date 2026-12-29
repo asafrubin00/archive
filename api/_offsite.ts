@@ -16,7 +16,7 @@ export async function listSupabase(url: string, h: Record<string, string>, bucke
   const out: string[] = [];
   for (let offset = 0; ; offset += 1000) {
     const r = await ok(await fetch(`${url}/storage/v1/object/list/${bucket}`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prefix, limit: 1000, offset, sortBy: { column: 'name', order: 'asc' } }) }), 'Listing images');
+      body: JSON.stringify({ prefix, limit: 1000, offset, sortBy: { column: 'name', order: 'asc' } }) }), `Listing ${bucket}`);
     const page = (await r.json()) as { name: string; id: string | null }[];
     for (const e of page) {
       const path = prefix ? `${prefix}/${e.name}` : e.name;
@@ -39,22 +39,27 @@ export async function copyOffsite(o: { url: string; h: Record<string, string>; g
   const name = `data/archive-${(o.now ?? new Date()).toISOString().slice(0, 19).replace(/:/g, '')}Z.json.gz`;
   await add(name, o.gz, 'application/gzip');
 
-  // Images are never rewritten in place, so each one is copied once
-  const have = new Set<string>();
-  for (let page = ''; ;) {
-    const r = await ok(await fetch(`${GCS}/storage/v1/b/${o.bucket}/o?prefix=images/&fields=items/name,nextPageToken${page && `&pageToken=${encodeURIComponent(page)}`}`, { headers: auth }), 'Reading the second copy');
-    const j = (await r.json()) as { items?: { name: string }[]; nextPageToken?: string };
-    j.items?.forEach((i) => have.add(i.name));
-    if (!j.nextPageToken) break;
-    page = j.nextPageToken;
-  }
-  const all = await listSupabase(o.url, o.h, 'images');
-  const missing = all.filter((p) => !have.has(`images/${p}`));
-  for (let i = 0; i < missing.length; i += 8) {
-    await Promise.all(missing.slice(i, i + 8).map(async (p) => {
-      const r = await ok(await fetch(`${o.url}/storage/v1/object/images/${p.split('/').map(encodeURIComponent).join('/')}`, { headers: o.h }), `Reading ${p}`);
-      await add(`images/${p}`, new Uint8Array(await r.arrayBuffer()), r.headers.get('content-type') ?? 'application/octet-stream');
-    }));
-  }
-  return { saved: name, images: all.length, newImages: missing.length };
+  // Pictures are never rewritten in place, so each one is copied once
+  const copy = async (from: string) => {
+    const have = new Set<string>();
+    for (let page = ''; ;) {
+      const r = await ok(await fetch(`${GCS}/storage/v1/b/${o.bucket}/o?prefix=${from}/&fields=items/name,nextPageToken${page && `&pageToken=${encodeURIComponent(page)}`}`, { headers: auth }), 'Reading the second copy');
+      const j = (await r.json()) as { items?: { name: string }[]; nextPageToken?: string };
+      j.items?.forEach((i) => have.add(i.name));
+      if (!j.nextPageToken) break;
+      page = j.nextPageToken;
+    }
+    const all = await listSupabase(o.url, o.h, from);
+    const missing = all.filter((p) => !have.has(`${from}/${p}`));
+    for (let i = 0; i < missing.length; i += 8) {
+      await Promise.all(missing.slice(i, i + 8).map(async (p) => {
+        const r = await ok(await fetch(`${o.url}/storage/v1/object/${from}/${p.split('/').map(encodeURIComponent).join('/')}`, { headers: o.h }), `Reading ${p}`);
+        await add(`${from}/${p}`, new Uint8Array(await r.arrayBuffer()), r.headers.get('content-type') ?? 'application/octet-stream');
+      }));
+    }
+    return { all: all.length, added: missing.length };
+  };
+  const images = await copy('images');
+  const pictures = await copy('mc-pictures'); // Mission Control's boxes
+  return { saved: name, images: images.all, newImages: images.added, pictures: pictures.all, newPictures: pictures.added };
 }
