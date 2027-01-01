@@ -1,3 +1,4 @@
+import { OfflineCopy } from '../components/OfflineCopy';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { adapter, mode, supabase } from '../lib/db';
@@ -156,6 +157,8 @@ export default function Settings() {
       <h2 className="h-sec">Backup</h2>
       <div className="row"><BackupButton full />
         <label className="btn">Restore from backup<input type="file" accept=".json" hidden onChange={(e) => e.target.files?.[0] && restoreJson(e.target.files[0])} /></label></div>
+
+      {mode === 'cloud' && <OfflineCopy />}
 
       <h2 className="h-sec">Appearance</h2>
       <div className="seg">{[['', 'Dark'], ['light', 'Light']].map(([v, l]) => <button key={v} className={theme === v ? 'on' : ''} onClick={() => { setTheme(v); setT(v); }}>{l}</button>)}</div>

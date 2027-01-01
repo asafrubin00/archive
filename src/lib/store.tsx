@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { adapter, emptyData, loadCached, mode, saveCached } from './db';
+import { adapter, copyTracks, emptyData, loadCached, mode, saveCached } from './db';
+import { trackCopyInfo } from './trackCopy';
 import { moveInlineImages } from './images';
 import { findReleaseLabels, findTracklist } from './enrich';
 import { songFeatures } from './features';
@@ -123,13 +124,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // Opens straight away from the copy kept on this device, then swaps in the fresh copy from the server
-    let fresh = false;
-    if (mode === 'cloud') loadCached().then((c) => { if (c && !fresh) { setData(c); setLoading(false); } });
-    adapter.loadAll().then((d) => {
-      fresh = true; setData(d); if (mode === 'cloud') saveCached(d);
+    let fresh = false, busy = false; let later: number | undefined;
+    const kept = mode === 'cloud' ? loadCached().then((c) => { if (c && !fresh) { setData(c); setLoading(false); setError(null); } return !!c; }) : Promise.resolve(false);
+    const load = () => { busy = true; adapter.loadAll().then((d) => {
+      // Songs of albums already open aren't in this copy: keep them on screen
+      const open = (cur: DataSet) => { const have = new Set(d.tracks.map((t) => t.id)); return cur.tracks.filter((t) => !have.has(t.id) && t.release_id && loadedReleases.current.has(t.release_id)); };
+      fresh = true; setData((cur) => ({ ...d, tracks: [...d.tracks, ...open(cur)] })); setError(null);
+      later = window.setTimeout(() => { void trackCopyInfo().then((i) => (i && Date.now() - i.at < 6 * 3_600_000 ? undefined : copyTracks())).catch(() => undefined); }, 20_000);
+      if (mode === 'cloud') saveCached(d);
       moveInlineImages(d.releases, 'artwork_url', 'covers', (rows) => upsertRef.current('releases', rows as never[]))
         .then(() => moveInlineImages(d.lists, 'cover_url', 'lists', (rows) => upsertRef.current('lists', rows as never[]))).catch(() => undefined);
-    }).catch((e) => { if (!dataRef.current.releases.length) setError(String(e.message ?? e)); }).finally(() => setLoading(false));
+    }).catch(async (e) => { if (!(await kept) && !dataRef.current.releases.length) setError(String(e.message ?? e)); }).finally(() => { busy = false; setLoading(false); }); };
+    load();
+    // Opened without a connection: fetch the server's copy as soon as there is one
+    const back = () => { if (!fresh && !busy && navigator.onLine && document.visibilityState === 'visible') load(); };
+    window.addEventListener('online', back); document.addEventListener('visibilitychange', back);
+    return () => { window.removeEventListener('online', back); document.removeEventListener('visibilitychange', back); window.clearTimeout(later); };
   }, []);
 
   const ix = useMemo(() => buildIndex(data), [data]);

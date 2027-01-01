@@ -1,5 +1,5 @@
 import { createStore, get, set } from 'idb-keyval';
-import { supabase } from '../lib/db';
+import { signedIn, supabase } from '../lib/db';
 import { emptyMedia, MEDIA_TABLES, type MediaData, type MediaTable, type MediaTables } from './types';
 
 /** True when the database doesn't have the Movies/TV/Games tables yet (supabase/006-media.sql hasn't been run). */
@@ -15,6 +15,7 @@ const CHUNK = 500;
 const clean = <T,>(r: T & { owner?: string }): T => { const { owner: _o, ...rest } = r; void _o; return rest as T; };
 
 export async function loadCloud(strict: boolean): Promise<MediaData> {
+  await signedIn();
   const out = emptyMedia();
   await Promise.all(MEDIA_TABLES.map(async (t) => {
     const rows: unknown[] = [];
@@ -30,12 +31,14 @@ export async function loadCloud(strict: boolean): Promise<MediaData> {
 const cloud: MediaAdapter = {
   loadAll: () => loadCloud(false),
   async upsert(table, rows) {
+    await signedIn();
     for (let i = 0; i < rows.length; i += CHUNK) {
       const { error } = await supabase!.from(table).upsert(rows.slice(i, i + CHUNK) as never[], { onConflict: 'owner,id' });
       if (error) throw notThere(error) ? new NotSetUp() : new Error(error.message);
     }
   },
   async remove(table, ids) {
+    await signedIn();
     // Ids go in the web address, so keep each request short
     for (let i = 0; i < ids.length; i += 100) {
       const { error } = await supabase!.from(table).delete().in('id', ids.slice(i, i + 100));
