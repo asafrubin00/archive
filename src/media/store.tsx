@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { mode, supabase } from '../lib/db';
+import { overlay, SENT, write, type Row } from '../lib/outbox';
+import { remote } from '../lib/remote';
 import { useStore } from '../lib/store';
 import { uid } from '../lib/util';
 import { loadCachedMedia, loadCloud, mediaAdapter, NotSetUp, saveCachedMedia } from './db';
@@ -33,10 +35,11 @@ export function inverse(d: MediaData, c: Change): Change {
   }
   return { save, drop } as Change;
 }
-async function send(c: Change) {
+async function send(c: Change, d: MediaData) {
+  const before = (t: MediaTable) => new Map((d[t] as { id: string }[]).map((r) => [r.id, r as Row]));
   // Add before removing, so a dropped connection can leave something extra but never lose anything
-  for (const t of MEDIA_TABLES) if (c.save?.[t]?.length) await mediaAdapter.upsert(t, c.save[t] as never[]);
-  for (const t of MEDIA_TABLES) if (c.drop?.[t]?.length) await mediaAdapter.remove(t, c.drop[t]!);
+  for (const t of MEDIA_TABLES) if (c.save?.[t]?.length) await (supabase ? write(remote, t, { save: c.save[t] as unknown as Row[] }, before(t)) : mediaAdapter.upsert(t, c.save[t] as never[]));
+  for (const t of MEDIA_TABLES) if (c.drop?.[t]?.length) await (supabase ? write(remote, t, { drop: c.drop[t] }, before(t)) : mediaAdapter.remove(t, c.drop[t]!));
 }
 
 export interface MediaStore {
@@ -72,7 +75,7 @@ export function MediaProvider({ children }: { children: ReactNode }) {
   const load = useCallback(async () => {
     const started = Date.now();
     try {
-      let d = supabase ? await loadCloud(true) : await mediaAdapter.loadAll();
+      let d = supabase ? await loadCloud(true).then(overlay) : await mediaAdapter.loadAll();
       recent.current = recent.current.filter((r) => !r.done || r.done >= started);
       for (const r of recent.current) d = applyTo(d, r.c);
       put(d); setError(null); setNeedsSetup(false); loadedAt.current = Date.now();
@@ -83,19 +86,19 @@ export function MediaProvider({ children }: { children: ReactNode }) {
   const open = useCallback(() => setOpened(true), []);
   useEffect(() => {
     if (!opened) return;
-    if (mode === 'cloud') void loadCachedMedia().then((c) => { if (c && !loadedAt.current && !ref.current.md_items.length) { put(c); setLoading(false); setError(null); } });
+    if (mode === 'cloud') void loadCachedMedia().then((c) => c && overlay(c)).then((c) => { if (c && !loadedAt.current && !ref.current.md_items.length) { put(c); setLoading(false); setError(null); } });
     void load();
     // Coming back to the tab after a while picks up changes made on your other devices
-    const online = () => { if (!loadedAt.current) void load(); }; window.addEventListener('online', online);
+    const online = () => { if (!loadedAt.current) void load(); }; window.addEventListener('online', online); const sent = () => void load(); window.addEventListener(SENT, sent);
     const back = () => { if (document.visibilityState === 'visible' && loadedAt.current && Date.now() - loadedAt.current > REFRESH_AFTER) void load(); };
-    document.addEventListener('visibilitychange', back); return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('online', online); };
+    document.addEventListener('visibilitychange', back); return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('online', online); window.removeEventListener(SENT, sent); };
   }, [opened, load, put]);
   useEffect(() => { if (loadedAt.current) saveCachedMedia(data); }, [data]);
 
   const run = useCallback(async (c: Change) => {
-    const back = inverse(ref.current, c); const entry = { c, done: 0 }; recent.current.push(entry);
+    const d = ref.current; const back = inverse(d, c); const entry = { c, done: 0 }; recent.current.push(entry);
     put(applyTo(ref.current, c));
-    try { await send(c); entry.done = Date.now(); }
+    try { await send(c, d); entry.done = Date.now(); }
     catch (e) {
       recent.current = recent.current.filter((r) => r !== entry);
       put(applyTo(ref.current, back)); // don't show changes the database didn't keep

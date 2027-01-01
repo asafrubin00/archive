@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { adapter, copyTracks, emptyData, loadCached, mode, saveCached } from './db';
+import { flush, forgetWaiting, overlay, SENT, waitingCount, write, type Row } from './outbox';
+import { remote } from './remote';
 import { trackCopyInfo } from './trackCopy';
 import { moveInlineImages } from './images';
 import { findReleaseLabels, findTracklist } from './enrich';
@@ -40,6 +42,7 @@ function buildIndex(d: DataSet) {
   };
 }
 
+const rowsById = (rows: readonly { id: string }[]) => new Map(rows.map((r) => [r.id, r as Row]));
 const releaseDay = (r: Release) => r.date ?? (r.year ? `${r.year}-01-01` : '');
 /** Most recent (already out) release date per artist and per label — for "recently released" sorting. */
 function recency(d: DataSet) {
@@ -113,7 +116,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [toastAction, setToastAction] = useState<{ label: string; run: () => void } | null>(null);
   const dataRef = useRef(data);
   dataRef.current = data;
-  const timer = useRef<number>();
+  const timer = useRef<number>(); const editCount = useRef(0);
   const upsertRef = useRef<(t: 'releases' | 'lists', rows: never[]) => Promise<void>>(async () => undefined);
 
   const say = useCallback((msg: string, action?: { label: string; run: () => void }) => {
@@ -124,9 +127,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // Opens straight away from the copy kept on this device, then swaps in the fresh copy from the server
-    let fresh = false, busy = false; let later: number | undefined;
-    const kept = mode === 'cloud' ? loadCached().then((c) => { if (c && !fresh) { setData(c); setLoading(false); setError(null); } return !!c; }) : Promise.resolve(false);
-    const load = () => { busy = true; adapter.loadAll().then((d) => {
+    let fresh = false, busy = false, again = false, tries = 0; let later: number | undefined;
+    const kept = mode === 'cloud' ? loadCached().then((c) => c && overlay(c)).then((c) => { if (c && !fresh) { setData(c); setLoading(false); setError(null); } return !!c; }) : Promise.resolve(false);
+    const load = () => { if (busy) { again = true; return; } busy = true; const edits = editCount.current; adapter.loadAll().then(overlay).then((d) => {
+      // You changed something while this was on its way: it may not have it yet, so fetch it once more
+      if (edits !== editCount.current && tries++ < 2) { again = true; return; } tries = 0;
       // Songs of albums already open aren't in this copy: keep them on screen
       const open = (cur: DataSet) => { const have = new Set(d.tracks.map((t) => t.id)); return cur.tracks.filter((t) => !have.has(t.id) && t.release_id && loadedReleases.current.has(t.release_id)); };
       fresh = true; setData((cur) => ({ ...d, tracks: [...d.tracks, ...open(cur)] })); setError(null);
@@ -134,12 +139,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (mode === 'cloud') saveCached(d);
       moveInlineImages(d.releases, 'artwork_url', 'covers', (rows) => upsertRef.current('releases', rows as never[]))
         .then(() => moveInlineImages(d.lists, 'cover_url', 'lists', (rows) => upsertRef.current('lists', rows as never[]))).catch(() => undefined);
-    }).catch(async (e) => { if (!(await kept) && !dataRef.current.releases.length) setError(String(e.message ?? e)); }).finally(() => { busy = false; setLoading(false); }); };
+    }).catch(async (e) => { if (!(await kept) && !dataRef.current.releases.length) setError(String(e.message ?? e)); }).finally(() => { busy = false; if (again) { again = false; load(); } else setLoading(false); }); };
     load();
     // Opened without a connection: fetch the server's copy as soon as there is one
-    const back = () => { if (!fresh && !busy && navigator.onLine && document.visibilityState === 'visible') load(); };
-    window.addEventListener('online', back); document.addEventListener('visibilitychange', back);
-    return () => { window.removeEventListener('online', back); document.removeEventListener('visibilitychange', back); window.clearTimeout(later); };
+    const back = () => {
+      if (mode !== 'cloud' || !navigator.onLine || document.visibilityState !== 'visible') return;
+      if (!fresh && !busy) load();
+      void waitingCount().then((n) => (n ? flush(remote) : undefined)).catch(() => undefined);
+    };
+    back(); const every = window.setInterval(back, 60_000);
+    window.addEventListener(SENT, load); window.addEventListener('online', back); document.addEventListener('visibilitychange', back);
+    return () => { window.clearInterval(every); window.removeEventListener(SENT, load); window.removeEventListener('online', back); document.removeEventListener('visibilitychange', back); window.clearTimeout(later); };
   }, []);
 
   const ix = useMemo(() => buildIndex(data), [data]);
@@ -148,7 +158,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const upsert = useCallback(async <T extends TableName>(table: T, rows: Tables[T][]) => {
     if (!rows.length) return;
-    const before = dataRef.current[table];
+    const before = dataRef.current[table]; editCount.current++;
     setData((d) => {
       const list = [...(d[table] as { id: string }[])];
       const pos = new Map(list.map((r, i) => [r.id, i]));
@@ -158,7 +168,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       return { ...d, [table]: list };
     });
-    try { await adapter.upsert(table, rows); }
+    try { if (mode === 'cloud') await write(remote, table, { save: rows as unknown as Row[] }, rowsById(before)); else await adapter.upsert(table, rows); }
     catch (e) {
       // Don't show changes the database didn't keep
       setData((d) => ({ ...d, [table]: before }));
@@ -171,9 +181,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const remove = useCallback(async (table: TableName, ids: string[]) => {
     if (!ids.length) return;
-    const drop = new Set(ids);
+    const drop = new Set(ids); const before = dataRef.current[table]; editCount.current++;
     setData((d) => ({ ...d, [table]: (d[table] as { id: string }[]).filter((r) => !drop.has(r.id)) }));
-    try { await adapter.remove(table, ids); } catch (e) { say(`Not deleted: ${(e as Error).message}`); throw e; }
+    try { if (mode === 'cloud') await write(remote, table, { drop: ids }, rowsById(before)); else await adapter.remove(table, ids); } catch (e) { say(`Not deleted: ${(e as Error).message}`); throw e; }
   }, [say]);
 
   const replaceAll = useCallback(async (d: DataSet) => {
@@ -181,7 +191,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await adapter.clear(t);
       await adapter.upsert(t, d[t] as never[]);
     }
-    loadedReleases.current.clear();
+    await forgetWaiting(); loadedReleases.current.clear();
     setData(d);
   }, []);
 
