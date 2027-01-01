@@ -63,7 +63,7 @@ export default function Quick() {
   if (!supabase) return <div className="empty">Adding from other sites needs the online version of your Archive.</div>;
   return (
     <main className="quick">
-      <div className="brand"><img src="/logo.svg" alt="" /><span className="brand-name">Add to Archive</span></div>
+      <div className="brand"><img src="/icons/archives.png" alt="" /><span className="brand-name">Add to Archive</span></div>
       <form className="row" onSubmit={(e) => { e.preventDefault(); void search(q); }}>
         <input className="input" type="search" style={{ flex: 1 }} autoFocus aria-label="Artist, album, song, book, movie, show or game" placeholder="Artist, album, song, book, movie, show or game" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn primary" disabled={busy === 'search'}>Search</button>
