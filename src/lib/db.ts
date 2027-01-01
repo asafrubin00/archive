@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createStore, get, set } from 'idb-keyval';
+import { NO_CONNECTION, unreachable } from './online';
+import { syncTracks, trackCopy } from './trackCopy';
 import { TABLES, type DataSet, type TableName, type Tables, type Track } from './types';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -27,6 +29,20 @@ export interface Adapter {
   tracksFeaturing(name: string): Promise<Track[]>;
   /** Ask the database directly: how many reviews it holds, and which of these annotation ids have a review. */
   reviewCheck(ids?: string[]): Promise<{ total: number; found: number }>;
+}
+
+/**
+ * Call before anything that talks to the database. Without a valid sign-in the database doesn't refuse, it answers
+ * as if everything were empty, and that must never replace what is on this device.
+ */
+export async function signedIn() {
+  if (!navigator.onLine) throw new Error(NO_CONNECTION);
+  const { data } = await supabase!.auth.getSession();
+  if (!data.session) throw new Error(NO_CONNECTION);
+}
+/** From the server, or from the copy on this device when it can't be reached. */
+async function orCopy<T>(live: () => Promise<T>, copy: () => Promise<T>): Promise<T> {
+  try { await signedIn(); return await live(); } catch (e) { if (unreachable(e)) return copy(); throw e; }
 }
 
 const CHUNK = 500;
@@ -62,6 +78,7 @@ const cloudTracks = (q: (b: ReturnType<NonNullable<typeof supabase>['from']>) =>
 
 const cloudAdapter: Adapter = {
   async loadAll() {
+    await signedIn();
     const out = emptyData();
     const { error: kindErr } = await supabase!.from('lists').select('kind').limit(1);
     if (kindErr) missingColumns.add('lists.kind');
@@ -93,19 +110,22 @@ const cloudAdapter: Adapter = {
     return out;
   },
   async tracksForReleases(releaseIds) {
-    return inChunks(releaseIds, 100, (c) => pageAll<Track>((f, t) => cloudTracks((b) => b.select('*')).in('release_id', c).order('id').range(f, t)));
+    return orCopy(() => inChunks(releaseIds, 100, (c) => pageAll<Track>((f, t) => cloudTracks((b) => b.select('*')).in('release_id', c).order('id').range(f, t))), () => trackCopy.forReleases(releaseIds));
   },
   async tracksByIds(ids) {
-    return inChunks(ids, 150, (c) => pageAll<Track>((f, t) => cloudTracks((b) => b.select('*')).in('id', c).order('id').range(f, t)));
+    return orCopy(() => inChunks(ids, 150, (c) => pageAll<Track>((f, t) => cloudTracks((b) => b.select('*')).in('id', c).order('id').range(f, t))), () => trackCopy.byIds(ids));
   },
   async searchTracks(q, limit = 12) {
     const term = q.replace(/[%_,()]/g, ' ').trim();
     if (term.length < 2) return [];
-    const { data, error } = await supabase!.from('tracks').select('*').ilike('title', `%${term}%`).limit(limit);
-    if (error) throw new Error(error.message);
-    return (data ?? []).map((r) => clean(r as Track & { owner?: string }));
+    return orCopy(async () => {
+      const { data, error } = await supabase!.from('tracks').select('*').ilike('title', `%${term}%`).limit(limit);
+      if (error) throw new Error(error.message);
+      return (data ?? []).map((r) => clean(r as Track & { owner?: string }));
+    }, () => trackCopy.search(term, limit));
   },
   async allTracks() {
+    await signedIn();
     return pageAll<Track>((f, t) => cloudTracks((b) => b.select('*')).order('id').range(f, t));
   },
   async tracksFeaturing(name) {
@@ -126,10 +146,12 @@ const cloudAdapter: Adapter = {
     return { total: count ?? 0, found };
   },
   async clear(table) {
+    await signedIn();
     const { error } = await supabase!.from(table).delete().neq('id', '');
     if (error) throw new Error(`Clearing ${table}: ${error.message}`);
   },
   async upsert(table, rows) {
+    await signedIn();
     if (table === 'lists' && missingColumns.has('lists.kind')) rows = rows.map((r) => { const { kind: _k, ...rest } = r as Tables['lists']; void _k; return rest; }) as typeof rows;
     if (table === 'lists' && missingColumns.has('lists.custom_order')) rows = rows.map((r) => { const { custom_order: _o, ...rest } = r as Tables['lists']; void _o; return rest; }) as typeof rows;
     if (table === 'lists' && missingColumns.has('lists.cover_url')) rows = rows.map((r) => { const { cover_url: _c, ...rest } = r as Tables['lists']; void _c; return rest; }) as typeof rows;
@@ -142,6 +164,7 @@ const cloudAdapter: Adapter = {
     }
   },
   async remove(table, ids) {
+    await signedIn();
     // The ids go in the web address, which can only be so long
     for (let i = 0; i < ids.length; i += 500) await Promise.all([0, 1, 2, 3, 4].map(async (n) => {
       const part = ids.slice(i + n * 100, i + n * 100 + 100); if (!part.length) return;
@@ -189,6 +212,17 @@ const localAdapter: Adapter = {
 };
 
 export const adapter: Adapter = supabase ? cloudAdapter : localAdapter;
+
+/** Keep every song on this device too. Runs by itself a little after the app opens, at most every six hours. */
+export async function copyTracks() {
+  if (!supabase) return;
+  await signedIn();
+  await syncTracks({
+    async count() { const { count, error } = await supabase!.from('tracks').select('id', { count: 'exact', head: true }); if (error) throw new Error(error.message); return count ?? 0; },
+    since: (t) => pageAll<Track>((f, to) => cloudTracks((b) => b.select('*')).gt('updated_at', t).order('id').range(f, to)),
+    all: () => cloudAdapter.allTracks(),
+  });
+}
 
 export { uid, now } from './util';
 

@@ -83,12 +83,12 @@ export function MediaProvider({ children }: { children: ReactNode }) {
   const open = useCallback(() => setOpened(true), []);
   useEffect(() => {
     if (!opened) return;
-    let fresh = false;
-    if (mode === 'cloud') loadCachedMedia().then((c) => { if (c && !fresh && !ref.current.md_items.length) { put(c); setLoading(false); } });
-    void load().then(() => { fresh = true; });
+    if (mode === 'cloud') void loadCachedMedia().then((c) => { if (c && !loadedAt.current && !ref.current.md_items.length) { put(c); setLoading(false); setError(null); } });
+    void load();
     // Coming back to the tab after a while picks up changes made on your other devices
+    const online = () => { if (!loadedAt.current) void load(); }; window.addEventListener('online', online);
     const back = () => { if (document.visibilityState === 'visible' && loadedAt.current && Date.now() - loadedAt.current > REFRESH_AFTER) void load(); };
-    document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back);
+    document.addEventListener('visibilitychange', back); return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('online', online); };
   }, [opened, load, put]);
   useEffect(() => { if (loadedAt.current) saveCachedMedia(data); }, [data]);
 

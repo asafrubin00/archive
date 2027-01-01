@@ -12,6 +12,7 @@ import { ImportApple } from './components/ImportApple';
 import { NewVersion } from './components/NewVersion';
 import Player from './components/Player';
 import { usePlayer } from './lib/player';
+import { signedInBefore, useOnline } from './lib/online';
 import { adapter, missingColumns, missingTables, mode, supabase } from './lib/db';
 import { linkQueue, useLinkQueue } from './lib/queue';
 import { norm, releaseArtists, StoreProvider, useStore, shownInArtists } from './lib/store';
@@ -113,7 +114,7 @@ function QueueStatus() {
 
 function Shell() {
   const { data, ix, loading, error, toast, toastAction, say, upsert, setReleaseLabels, saveTracksQuiet, replaceTracklist, refreshLabels } = useStore();
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState(false); const online = useOnline();
   const loc = useLocation();
   const media = kindFromPath(loc.pathname);
   const icon = `/icons/${media ? KINDS[media].path.slice(1) : 'music'}.png`;
@@ -163,7 +164,7 @@ function Shell() {
         </nav>}
         <div className="spacer" />
         <BackupButton />
-        <div className="small muted" style={{ padding: '0 8px' }}>{mode === 'local' ? 'Saved in this browser only' : 'Synced to your account'}</div>
+        <div className="small muted" style={{ padding: '0 8px' }}>{mode === 'local' ? 'Saved in this browser only' : online ? 'Synced to your account' : 'Offline: the copy on this device'}</div>
       </aside>
       <div className="main">
         <NewVersion />
@@ -251,11 +252,11 @@ function SignIn() {
 }
 
 export default function App() {
-  const [session, setSession] = useState<'unknown' | 'in' | 'out'>(supabase ? 'unknown' : 'in');
+  const [session, setSession] = useState<'unknown' | 'in' | 'out'>(() => (!supabase || signedInBefore() ? 'in' : 'unknown'));
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => setSession(data.session ? 'in' : 'out'));
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s ? 'in' : 'out'));
+    supabase.auth.getSession().then(({ data }) => setSession(data.session || signedInBefore() ? 'in' : 'out'));
+    const { data: sub } = supabase.auth.onAuthStateChange((e, s) => setSession(s || (e !== 'SIGNED_OUT' && signedInBefore()) ? 'in' : 'out'));
     return () => sub.subscription.unsubscribe();
   }, []);
   if (session === 'unknown') return null;
