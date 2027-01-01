@@ -22,7 +22,7 @@ export function OfflineCopy() {
   };
   return <>
     <h2 className="h-sec">Offline copy</h2>
-    <p className="muted" style={{ marginTop: 0 }}>Your library, lists, reviews and notes are kept on this device each time you open Archive. {songs ? `Songs: ${songs.count.toLocaleString()}, updated ${new Date(songs.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}.` : 'Songs are added a little after the app opens.'} Covers are kept as you see them, or save them all here. Music and video files stay online.</p>
+    <p className="muted" style={{ marginTop: 0 }}>Your library, lists, reviews and notes are kept on this device each time you open Archive. {songs ? `Songs: ${songs.count.toLocaleString()}, updated ${new Date(songs.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}.` : 'Songs are added a little after the app opens.'} Changes made without a connection are sent when it returns. Covers are kept as you see them, or save them all here. Music and video files stay online.</p>
     {covers && <div className="row">
       {busy ? <><span className="small num">{busy.done.toLocaleString()} of {busy.of.toLocaleString()}</span><button className="btn sm" onClick={() => { stop.current = true; }}>Stop</button></>
         : covers.left.length ? <button className="btn" onClick={() => void run()}>Save {covers.left.length.toLocaleString()} covers (about {Math.max(1, Math.round(covers.left.length * 0.045)).toLocaleString()} MB)</button> : <span className="small muted">All {covers.all.toLocaleString()} covers are on this device.</span>}

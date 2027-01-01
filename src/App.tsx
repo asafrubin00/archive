@@ -12,7 +12,8 @@ import { ImportApple } from './components/ImportApple';
 import { NewVersion } from './components/NewVersion';
 import Player from './components/Player';
 import { usePlayer } from './lib/player';
-import { signedInBefore, useOnline } from './lib/online';
+import { Waiting } from './components/Waiting';
+import { signedInBefore } from './lib/online';
 import { adapter, missingColumns, missingTables, mode, supabase } from './lib/db';
 import { linkQueue, useLinkQueue } from './lib/queue';
 import { norm, releaseArtists, StoreProvider, useStore, shownInArtists } from './lib/store';
@@ -114,7 +115,7 @@ function QueueStatus() {
 
 function Shell() {
   const { data, ix, loading, error, toast, toastAction, say, upsert, setReleaseLabels, saveTracksQuiet, replaceTracklist, refreshLabels } = useStore();
-  const [menu, setMenu] = useState(false); const online = useOnline();
+  const [menu, setMenu] = useState(false);
   const loc = useLocation();
   const media = kindFromPath(loc.pathname);
   const icon = `/icons/${media ? KINDS[media].path.slice(1) : 'music'}.png`;
@@ -164,7 +165,7 @@ function Shell() {
         </nav>}
         <div className="spacer" />
         <BackupButton />
-        <div className="small muted" style={{ padding: '0 8px' }}>{mode === 'local' ? 'Saved in this browser only' : online ? 'Synced to your account' : 'Offline: the copy on this device'}</div>
+        <div className="small muted" style={{ padding: '0 8px' }}>{mode === 'local' ? 'Saved in this browser only' : <Waiting />}</div>
       </aside>
       <div className="main">
         <NewVersion />

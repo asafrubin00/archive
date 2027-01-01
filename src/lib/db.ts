@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createStore, get, set } from 'idb-keyval';
 import { NO_CONNECTION, unreachable } from './online';
+import { overlayRows } from './outbox';
 import { syncTracks, trackCopy } from './trackCopy';
 import { TABLES, type DataSet, type TableName, type Tables, type Track } from './types';
 
@@ -43,6 +44,16 @@ export async function signedIn() {
 /** From the server, or from the copy on this device when it can't be reached. */
 async function orCopy<T>(live: () => Promise<T>, copy: () => Promise<T>): Promise<T> {
   try { await signedIn(); return await live(); } catch (e) { if (unreachable(e)) return copy(); throw e; }
+}
+
+/** The rows as the database has them now. */
+export async function readRows(table: string, ids: string[]): Promise<({ id: string } & Record<string, unknown>)[]> {
+  await signedIn();
+  return inChunks(ids, 100, async (c) => {
+    const { data, error } = await supabase!.from(table).select('*').in('id', c);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r) => clean(r as { id: string } & Record<string, unknown>));
+  });
 }
 
 const CHUNK = 500;
@@ -110,10 +121,12 @@ const cloudAdapter: Adapter = {
     return out;
   },
   async tracksForReleases(releaseIds) {
-    return orCopy(() => inChunks(releaseIds, 100, (c) => pageAll<Track>((f, t) => cloudTracks((b) => b.select('*')).in('release_id', c).order('id').range(f, t))), () => trackCopy.forReleases(releaseIds));
+    const rows = await orCopy(() => inChunks(releaseIds, 100, (c) => pageAll<Track>((f, t) => cloudTracks((b) => b.select('*')).in('release_id', c).order('id').range(f, t))), () => trackCopy.forReleases(releaseIds));
+    return overlayRows('tracks', rows, (t) => !!t.release_id && releaseIds.includes(t.release_id));
   },
   async tracksByIds(ids) {
-    return orCopy(() => inChunks(ids, 150, (c) => pageAll<Track>((f, t) => cloudTracks((b) => b.select('*')).in('id', c).order('id').range(f, t))), () => trackCopy.byIds(ids));
+    const rows = await orCopy(() => inChunks(ids, 150, (c) => pageAll<Track>((f, t) => cloudTracks((b) => b.select('*')).in('id', c).order('id').range(f, t))), () => trackCopy.byIds(ids));
+    return overlayRows('tracks', rows, (t) => ids.includes(t.id));
   },
   async searchTracks(q, limit = 12) {
     const term = q.replace(/[%_,()]/g, ' ').trim();

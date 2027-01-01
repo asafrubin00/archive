@@ -620,3 +620,9 @@ body.marquee-on, body.marquee-on * { user-select: none !important; cursor: cross
   .bulk-bar { width: max-content; }
   .credit-table.fit td:not(.main, .thumb, .end, .pick-cell) { order: 1; }
 }
+
+/* Changed in two places */
+.clash { margin-bottom: 18px; } .clash h3 { margin: 0 0 8px; font-size: 15px; }
+.clash-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; }
+.clash-two .panel { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.clash-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; width: 100%; flex: 1; }
