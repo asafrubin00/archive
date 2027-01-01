@@ -116,6 +116,8 @@ function Shell() {
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
   const media = kindFromPath(loc.pathname);
+  const icon = `/icons/${media ? KINDS[media].path.slice(1) : 'music'}.png`;
+  useEffect(() => { document.getElementById('tab-icon')?.setAttribute('href', icon); }, [icon]);
   useEffect(() => { setMenu(false); }, [loc.pathname]);
   useScrollMemory();
   useEffect(() => { for (const a of data.artists) seedAppleArtist(a.name, a.links.apple, a.ext.apple_id as number | undefined); }, [data.artists]);
@@ -149,7 +151,7 @@ function Shell() {
   return (
     <div className="shell">
       <aside className={`sidebar${menu ? ' open' : ''}`}>
-        <Link to="/library" className="brand" aria-label="Archive"><img src="/logo.svg" alt="" /><span className="brand-name">Archive</span></Link>
+        <Link to="/library" className="brand" aria-label="Archive"><img src={icon} alt="" /><span className="brand-name">Archive</span></Link>
         <div className="sections"><Link className={media ? undefined : 'on'} to="/library">Music</Link><a href="https://archives-sand.vercel.app" title="Moving in soon">Books</a>{KIND_LIST.map((k) => <Link key={k} className={media === k ? 'on' : undefined} to={KINDS[k].path}>{KINDS[k].label}</Link>)}</div>
         {media ? <MediaNav kind={media} /> : <nav className="nav">
           <LibraryNav />
@@ -233,7 +235,7 @@ function SignIn() {
         }
         setBusy(false);
       }}>
-        <div className="brand" style={{ margin: '0 0 18px' }}><img src="/logo.svg" alt="" /><span className="brand-name">Archive</span></div>
+        <div className="brand" style={{ margin: '0 0 18px' }}><img src="/icons/archives.png" alt="" /><span className="brand-name">Archive</span></div>
         {sent ? <p>Check <strong>{email}</strong> for a sign-in link.</p> : <>
           <label><span className="label">Email</span><input className="input" style={{ width: '100%' }} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
           {mode === 'password' && <label style={{ display: 'block', marginTop: 10 }}><span className="label">Password</span><input className="input" style={{ width: '100%' }} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>}
